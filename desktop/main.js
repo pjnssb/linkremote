@@ -28,6 +28,17 @@ function hostBinaryPath() {
   return "";
 }
 
+function bundledFFmpegPath() {
+  const candidates = [
+    path.join(process.resourcesPath || "", "bin", "ffmpeg.exe"),
+    path.join(__dirname, "..", "bin", "ffmpeg.exe"),
+  ];
+  for (const c of candidates) {
+    try { if (fs.existsSync(c)) return c; } catch (_) {}
+  }
+  return "";
+}
+
 function startHostAgent() {
   const bin = hostBinaryPath();
   if (!bin) {
@@ -36,7 +47,10 @@ function startHostAgent() {
   }
   agentConfigPath = path.join(app.getPath("userData"), "host.json");
   const env = Object.assign({}, process.env, { LINKREMOTE_HOST_CONFIG: agentConfigPath });
-  agentProcess = spawn(bin, ["-config", agentConfigPath], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const args = ["-config", agentConfigPath];
+  const bundledFFmpeg = bundledFFmpegPath();
+  if (bundledFFmpeg) args.push("-ffmpeg", bundledFFmpeg);
+  agentProcess = spawn(bin, args, { env, stdio: ["ignore", "pipe", "pipe"] });
   agentProcess.stdout.on("data", (d) => mainWindow?.webContents.send("agent-log", String(d).trim()));
   agentProcess.stderr.on("data", (d) => mainWindow?.webContents.send("agent-log", String(d).trim()));
   agentProcess.on("exit", (code) => { mainWindow?.webContents.send("agent-log", "被控端 Agent 退出，code=" + code); agentProcess = null; });

@@ -88,6 +88,15 @@ jobs:
       - name: npm install
         working-directory: desktop
         run: npm install --no-audit --no-fund
+      - name: download bundled ffmpeg
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-dist -Force
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $ff = Get-ChildItem ffmpeg-dist -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item $ff.FullName bin/ffmpeg.exe -Force
+          bin/ffmpeg.exe -version | Select-Object -First 1
       - name: electron-builder
         working-directory: desktop
         env:
