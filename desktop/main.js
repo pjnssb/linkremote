@@ -3,6 +3,7 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeTheme, nat
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
+const dgram = require("node:dgram");
 
 let mainWindow = null;
 let tray = null;
@@ -185,6 +186,48 @@ ipcMain.handle("linkremote:set-auto-launch", (_e, enabled) => {
 });
 ipcMain.handle("linkremote:get-auto-launch", () => app.getLoginItemSettings().openAtLogin);
 ipcMain.handle("linkremote:open-external", (_e, url) => shell.openExternal(url));
+ipcMain.handle("linkremote:discover-lan", async () => {
+  return await new Promise((resolve) => {
+    const found = [];
+    let finished = false;
+    const sock = dgram.createSocket({ type: "udp4", reuseAddr: true });
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      try { sock.close(); } catch (_) {}
+      resolve({ ok: true, devices: found });
+    };
+    const timer = setTimeout(finish, 6000);
+    sock.on("error", () => { clearTimeout(timer); finish(); });
+    sock.on("message", (buf, rinfo) => {
+      try {
+        const data = JSON.parse(buf.toString());
+        if (data.svc !== "linkremote") return;
+        const host = rinfo.address;
+        const port = data.httpPort || 64410;
+        const address = host.includes(":")
+          ? "http://[" + host + "]:" + port + "/"
+          : "http://" + host + ":" + port + "/";
+        if (found.some((d) => d.deviceId && d.deviceId === data.deviceId)) return;
+        found.push({ name: data.name || "LinkRemote", deviceId: data.deviceId || "", address });
+      } catch (_) {}
+    });
+    try {
+      sock.bind(64402, () => {
+        try {
+          sock.setBroadcast(true);
+          const payload = Buffer.from("LINKREMOTE?");
+          [0, 900, 1800].forEach((delay) => setTimeout(() => {
+            try { sock.send(payload, 64401, "255.255.255.255"); } catch (_) {}
+          }, delay));
+        } catch (_) {}
+      });
+    } catch (_) {
+      clearTimeout(timer);
+      finish();
+    }
+  });
+});
 ipcMain.handle("linkremote:check-update", async () => {
   try {
     const res = await fetch("https://api.github.com/repos/pjnssb/linkremote/releases/latest", {

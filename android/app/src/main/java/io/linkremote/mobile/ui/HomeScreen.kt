@@ -135,7 +135,10 @@ fun HomeScreen(controller: AppController) {
         item {
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GhostButton("发现局域网设备", Modifier.weight(1f)) { controller.scanLan() }
+                GhostButton(if (controller.scanning) "扫描中…" else "发现局域网设备", Modifier.weight(1f)) { controller.scanLan() }
+            }
+            if (controller.lanHint.isNotEmpty()) {
+                Text(controller.lanHint, color = LinkMuted2, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
             }
             if (controller.lanDevices.isNotEmpty()) {
                 LinkCard(Modifier.padding(top = 10.dp)) {

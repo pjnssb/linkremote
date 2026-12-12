@@ -1,5 +1,6 @@
 package io.linkremote.mobile.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,6 +12,8 @@ import androidx.compose.ui.platform.LocalContext
 fun AppRoot() {
     val context = LocalContext.current
     val controller = remember { AppController(context.applicationContext) }
+
+    BackHandler(enabled = controller.screen != Screen.Home) { controller.goBack() }
 
     when (controller.screen) {
         Screen.Home -> HomeScreen(controller)

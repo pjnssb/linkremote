@@ -223,8 +223,62 @@
       el.innerHTML = "<h3>暂无在线设备</h3><p>被控端启动并登录同一服务器后，会自动出现在这里。<br/>没有服务器？让被控端把直连地址发给你，直接打开即可。</p>";
       grid.appendChild(el);
     }
+    updateNetworkHints();
   }
 
+  // 用被控端上报的网络信息更新“连接方式”面板，避免一直停在“检测中”。
+  function updateNetworkHints() {
+    const lanEl = $("#net-lan");
+    const v6El = $("#net-ipv6");
+    if (!lanEl || !v6El) return;
+    let dev = null;
+    if (state.mode === "desktop" && state.hostInfo) {
+      dev = state.hostInfo;
+    } else {
+      const online = (state.devices || []).filter((d) => d && d.online !== false);
+      dev = online.find((d) => d.network && d.network.directAddr) ||
+        online.find((d) => d.network && d.network.publicIp6) ||
+        online[0] || null;
+    }
+    if (!dev) {
+      const waiting = state.mode === "direct" ? "当前直连模式" : "等待被控端上报";
+      lanEl.textContent = waiting;
+      v6El.textContent = waiting;
+      return;
+    }
+    const net = dev.network || {};
+    lanEl.textContent = net.directAddr ? "可用（" + net.directAddr + "）" : "无局域网地址";
+    v6El.textContent = net.publicIp6 ? "支持（" + net.publicIp6 + "）" : "未检测到";
+  }
+  function renderLanDevices(devices) {
+    const grid = $("#lan-device-grid");
+    if (!grid) return;
+    grid.innerHTML = "";
+    if (!devices || !devices.length) {
+      const el = document.createElement("div");
+      el.className = "lm-empty";
+      el.innerHTML = "<h3>未发现局域网设备</h3><p>确认手机/电脑与被控端在同一局域网，被控端已启动，并放行 Windows 防火墙 UDP 64401。</p>";
+      grid.appendChild(el);
+      return;
+    }
+    devices.forEach((dev) => {
+      const card = document.createElement("div");
+      card.className = "lm-device-card";
+      card.innerHTML =
+        '<div class="body"><div class="row"><div class="lm-device-icon">' + (osIcons.windows || "") + '</div>' +
+        '<div><div class="lm-device-name">' + escapeHTML(dev.name || "LinkRemote") + '</div>' +
+        '<div class="lm-device-meta">局域网 · ' + escapeHTML(dev.address || "") + '</div></div>' +
+        '<div class="lm-device-status"><span class="dot"></span>在线</div></div>' +
+        '<div class="lm-device-actions"><button class="lm-btn primary">直连此设备</button></div></div>';
+      card.querySelector("button").addEventListener("click", () => {
+        const url = String(dev.address || "").replace(/^http:\/\//, "").replace(/\/$/, "");
+        const input = $("#input-direct-url");
+        if (input) input.value = url;
+        $("#direct-modal").classList.remove("hidden");
+      });
+      grid.appendChild(card);
+    });
+  }
   /* ---------------- 连接流程 ---------------- */
   function setStep(n, st) {
     $$("#connect-status .lm-step").forEach((el) => {
@@ -645,7 +699,7 @@
     return false;
   }
   async function initVersionLabel() {
-    let version = "1.0.3";
+    let version = "1.0.4";
     try {
       if (window.linkremoteDesktop && window.linkremoteDesktop.getVersion) {
         const info = await window.linkremoteDesktop.getVersion();
@@ -662,7 +716,7 @@
   async function checkUpdate() {
     const status = $("#update-status");
     const openBtn = $("#open-update");
-    const current = state.appVersion || "1.0.3";
+    const current = state.appVersion || "1.0.4";
     if (status) status.textContent = "正在检查更新…";
     if (openBtn) openBtn.classList.add("hidden");
     let release = null;
@@ -711,6 +765,25 @@
     setSwitch("set-files", state.settings.files);
     setSwitch("set-audio", state.settings.audio);
     $("#about-version").textContent = "—";
+    if (window.linkremoteDesktop && window.linkremoteDesktop.discoverLan) {
+      const lanBtn = $("#btn-discover-lan");
+      if (lanBtn) {
+        lanBtn.classList.remove("hidden");
+        lanBtn.addEventListener("click", async () => {
+          lanBtn.disabled = true;
+          lanBtn.textContent = "扫描中…";
+          try {
+            const res = await window.linkremoteDesktop.discoverLan();
+            renderLanDevices(res && res.devices);
+          } catch (_) {
+            renderLanDevices([]);
+          } finally {
+            lanBtn.disabled = false;
+            lanBtn.textContent = "发现局域网设备";
+          }
+        });
+      }
+    }
     if (window.linkremoteDesktop && window.linkremoteDesktop.setAutoLaunch) {
       const row = $("#auto-launch-row");
       if (row) row.classList.remove("hidden");

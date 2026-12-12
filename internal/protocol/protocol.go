@@ -35,9 +35,10 @@ const (
 	APISessions     = "/api/sessions"
 	APIFiles        = "/api/files"
 
-	DefaultServerPort = 8080  // 自建服务器 HTTP/WS 端口
-	DefaultHostUIPort = 64400 // 被控端面板 + 直连 UI 端口（局域网 / IPv6 直连时使用）
-	DefaultDiscovery  = 64401 // 局域网 UDP 广播发现端口
+	DefaultServerPort      = 8080  // 自建服务器 HTTP/WS 端口
+	DefaultHostUIPort      = 64400 // 被控端面板 + 直连 UI 端口（局域网 / IPv6 直连时使用）
+	DefaultDiscoveryBeacon = 64402 // 被控端 beacon 广播端口（控制器监听；避免与本机 host 的查询端口冲突）
+	DefaultDiscovery       = 64401 // 局域网 UDP 广播发现端口
 )
 
 // Role 标识连接方角色。

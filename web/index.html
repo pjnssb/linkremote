@@ -29,9 +29,11 @@
     <h2>我的设备</h2><span class="sub">选择设备发起远程控制，或输入识别码直连</span>
     <div class="spacer"></div>
     <div class="lm-search"><svg viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.2-3.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="device-search" placeholder="搜索设备名称 / 识别码"/></div>
+    <button class="lm-btn ghost hidden" id="btn-discover-lan">发现局域网设备</button>
     <button class="lm-btn primary" id="btn-connect-id">输入识别码连接</button>
   </div>
   <div class="lm-device-grid" id="device-grid"></div>
+  <div class="lm-device-grid" id="lan-device-grid" style="margin-top:16px"></div>
 
   <div class="lm-this-device">
     <section class="lm-panel" id="this-device-panel">
@@ -43,8 +45,8 @@
     </section>
     <section class="lm-panel">
       <h3>连接方式 <span class="hint">自动选择最优路径</span></h3>
-      <div class="lm-kv"><span class="k">局域网直连</span><span class="v" id="net-lan">检测中…</span></div>
-      <div class="lm-kv"><span class="k">公网 IPv6</span><span class="v" id="net-ipv6">检测中…</span></div>
+      <div class="lm-kv"><span class="k">局域网直连</span><span class="v" id="net-lan">等待被控端上报</span></div>
+      <div class="lm-kv"><span class="k">公网 IPv6</span><span class="v" id="net-ipv6">等待被控端上报</span></div>
       <div class="lm-kv"><span class="k">P2P 打洞</span><span class="v" id="net-p2p">自动（STUN）</span></div>
       <div class="lm-kv"><span class="k">中继兜底</span><span class="v" id="net-relay">自动（TURN）</span></div>
       <div class="lm-note" id="net-note">优先直连，失败自动切换中继；STUN 服务器按实测延迟自动选择。</div>
@@ -97,11 +99,11 @@
     </section>
 
     <section class="lm-panel">
-      <h3>STUN 服务器 <span class="hint">自动测速选延迟最低</span></h3>
+      <h3>STUN 服务器 <span class="hint">内置列表 · 两端共用</span></h3>
       <div class="lm-toggle"><div><div class="t">自动选择延迟最低的 STUN</div><div class="d">启动时并发探测，选取前 4 个可用服务器</div></div><div class="lm-switch on" id="stun-auto"></div></div>
-      <div class="lm-field"><label>服务器列表（每行一个，stun:host:port）</label><textarea class="lm-input" id="stun-list" rows="6" placeholder="stun:stun.l.google.com:19302"></textarea></div>
+      <div class="lm-field"><label>自定义 STUN（留空使用内置列表，每行一个）</label><textarea class="lm-input" id="stun-list" rows="6" placeholder="留空 = 内置公共 STUN"></textarea></div>
       <div class="lm-field"><label>TURN 中继（可选，用于对称 NAT）</label><textarea class="lm-input" id="turn-list" rows="3" placeholder="turn:your-host:3478?transport=udp"></textarea></div>
-      <div class="lm-note">公共 STUN 列表来源：<a href="https://gist.github.com/mondain/b0ec1cf5f60ae726202e" target="_blank" rel="noreferrer">mondain/public-stun-list</a>。在没有自建服务器时，可只用这些公共 STUN 做 NAT 打洞（需要双方可交换连接信息）。</div>
+      <div class="lm-note">默认使用内置公共 STUN；建立会话时由服务器（或直连被控端）选定同一个 STUN 下发给两端，保证双方用同一组公网映射打洞。列表来源：<a href="https://gist.github.com/mondain/b0ec1cf5f60ae726202e" target="_blank" rel="noreferrer">mondain/public-stun-list</a>。在没有自建服务器时，可只用这些公共 STUN 做 NAT 打洞（需要双方可交换连接信息）。</div>
       <table class="lm-stun-table" id="stun-table"><thead><tr><th>服务器</th><th>延迟</th><th>状态</th></tr></thead><tbody></tbody></table>
     </section>
 

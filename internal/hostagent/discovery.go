@@ -3,6 +3,7 @@ package hostagent
 import (
 	"context"
 	"net"
+	"strings"
 	"time"
 
 	"linkremote/internal/protocol"
@@ -67,7 +68,7 @@ func (d *Discovery) Start(ctx context.Context) {
 				}
 				continue
 			}
-			if n > 0 && string(buf[:n]) == "LINKREMOTE?" && addr != nil {
+			if n > 0 && addr != nil && strings.Contains(strings.ToUpper(string(buf[:n])), "LINKREMOTE") {
 				beacon := d.beacon()
 				if raw, err := marshalBeacon(beacon); err == nil {
 					_, _ = conn.WriteToUDP(raw, addr)
@@ -119,9 +120,12 @@ func (d *Discovery) broadcast() {
 		return
 	}
 	// 全局广播 + 常见网段定向广播（部分路由器/防火墙只放行其一）。
+	// beacon 同时发到查询端口与专用监听端口：控制器只监听 64402，避免本机 host 占用 64401。
 	dests := []*net.UDPAddr{
 		{IP: net.IPv4bcast, Port: d.port},
+		{IP: net.IPv4bcast, Port: protocol.DefaultDiscoveryBeacon},
 		{IP: net.IPv4(255, 255, 255, 255), Port: d.port},
+		{IP: net.IPv4(255, 255, 255, 255), Port: protocol.DefaultDiscoveryBeacon},
 	}
 	for _, dst := range dests {
 		_, _ = d.conn.WriteToUDP(raw, dst)

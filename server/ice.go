@@ -17,26 +17,24 @@ import (
 )
 
 // iceServersFor 为一次会话生成 ICE 服务器列表：
-//   - STUN：优先被控端实测延迟最低的服务器，再补充服务器 / 内置列表；
+//   - STUN：从内置/配置列表中选一个（优先服务器实测延迟最低的），两端会话共用同一个；
 //   - TURN：内建 TURN 的临时凭证（HMAC，带过期时间），对称 NAT 无法直连时中继；
 //   - 额外 ICE：配置里手工添加的服务器。
 func (s *Server) iceServersFor(device *hostConn, identity string) []protocol.ICEServer {
 	out := make([]protocol.ICEServer, 0, 4)
 
-	var stunURLs []string
-	if device != nil && device.register.Network.PreferredStun != "" {
-		stunURLs = append(stunURLs, device.register.Network.PreferredStun)
+	// 两端必须拿到同一个 STUN，协调时才能用同一组公网映射打洞。
+	stunURL := s.preferredStun()
+	if stunURL == "" && device != nil {
+		stunURL = device.register.Network.PreferredStun
 	}
-	if top := stunx.Top(s.stun.Results(), s.cfg.ICE.Probe.TopN); len(top) > 0 {
-		stunURLs = append(stunURLs, top...)
+	if stunURL == "" {
+		if list := stunx.Merge(stunServersFromConfig(s.cfg)); len(list) > 0 {
+			stunURL = list[0]
+		}
 	}
-	stunURLs = append(stunURLs, stunx.Merge(stunServersFromConfig(s.cfg))...)
-	stunURLs = stunx.Merge(stunURLs)
-	if len(stunURLs) > 8 {
-		stunURLs = stunURLs[:8]
-	}
-	for _, u := range stunURLs {
-		out = append(out, protocol.ICEServer{URLs: []string{u}})
+	if stunURL != "" {
+		out = append(out, protocol.ICEServer{URLs: []string{stunURL}})
 	}
 
 	if s.cfg.ICE.TURN.Enabled && s.turn != nil {

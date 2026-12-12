@@ -56,8 +56,11 @@ class AppController(context: Context) {
     private var serverSig: SignalingClient? = null
     private var activeSig: SignalingClient? = null
     private var joinRequestId: String = ""
-    private var scanning by mutableStateOf(false)
+    var scanning by mutableStateOf(false)
+        private set
     var lanDevices by mutableStateOf<List<Pair<String, String>>>(emptyList())
+        private set
+    var lanHint by mutableStateOf("")
         private set
 
     init {
@@ -282,6 +285,15 @@ class AppController(context: Context) {
 
     fun leaveRemote() = closeRemote("你已断开连接")
 
+    /** 系统返回键：远程页→断开回首页；设置页→首页；首页交给系统退出。 */
+    fun goBack() {
+        when (screen) {
+            Screen.Remote -> leaveRemote()
+            Screen.Settings -> screen = Screen.Home
+            Screen.Home -> {}
+        }
+    }
+
     /** 本端支持的视频编码列表：默认仅 H.264；开启“尝试 H.265”后声明 H.265（失败由被控端自动回退）。 */
     private fun clientCodecs(): List<String> =
         if (prefs.codecPref.equals("h265", ignoreCase = true)) listOf("h265", "h264") else listOf("h264")
@@ -351,9 +363,11 @@ class AppController(context: Context) {
     /* ---------------- 局域网发现 ---------------- */
 
     fun scanLan() {
+        if (scanning) return
         scanning = true
+        lanHint = ""
         Thread {
-            val found = io.linkremote.mobile.Discovery.scan(64401, 1500)
+            val found = io.linkremote.mobile.Discovery.scan(appContext, 6500)
             val list = found.map { dev ->
                 val host = dev.address.removePrefix("http://").removeSuffix("/")
                 Pair(dev.name, host)
@@ -361,6 +375,9 @@ class AppController(context: Context) {
             main.post {
                 lanDevices = list
                 scanning = false
+                lanHint = if (list.isEmpty()) {
+                    "未发现设备：确认手机与被控端在同一 Wi-Fi，并放行 Windows 防火墙 UDP 64401。"
+                } else ""
             }
         }.start()
     }
