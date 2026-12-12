@@ -1,0 +1,133 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的 tag（例如 v1.0.0）"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  go:
+    name: Go (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: true
+      - name: build
+        shell: bash
+        run: |
+          mkdir -p dist
+          go build -trimpath -ldflags "-s -w" -o dist/linkremote-server$(go env GOEXE) ./cmd/linkremote-server
+          go build -trimpath -ldflags "-s -w" -o dist/linkremote-host$(go env GOEXE) ./cmd/linkremote-host
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  android:
+    name: Android Debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Android SDK
+        shell: bash
+        run: |
+          if [ -z "$ANDROID_HOME" ]; then export ANDROID_HOME=/usr/local/lib/android/sdk; fi
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "platform-tools" || true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: assembleDebug
+        working-directory: android
+        run: gradle :app:assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  desktop:
+    name: Desktop Installer (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: true
+      - name: build host agent
+        run: go build -trimpath -ldflags "-s -w" -o bin/linkremote-host.exe ./cmd/linkremote-host
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: npm install
+        working-directory: desktop
+        run: npm install --no-audit --no-fund
+      - name: electron-builder
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --win nsis --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-installer
+          path: desktop/out/*.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [go, android, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Prepare assets
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          mkdir -p release
+          ls -R artifacts
+          cp artifacts/go-ubuntu-latest/linkremote-server "release/linkremote-server-linux-amd64"
+          cp artifacts/go-ubuntu-latest/linkremote-host   "release/linkremote-host-linux-amd64"
+          cp artifacts/go-windows-latest/linkremote-server.exe "release/linkremote-server-windows-amd64.exe"
+          cp artifacts/go-windows-latest/linkremote-host.exe   "release/linkremote-host-windows-amd64.exe"
+          cp artifacts/android-debug-apk/app-debug.apk "release/linkremote-android-$TAG-debug.apk"
+          cp artifacts/desktop-windows-installer/*.exe "release/"
+          ls -lh release
+      - name: Create release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" release/* \
+            --repo "${{ github.repository }}" \
+            --title "LinkRemote $TAG" \
+            --generate-notes
+          gh release view "$TAG" --repo "${{ github.repository }}" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
