@@ -1,11 +1,14 @@
 package io.linkremote.mobile.ui
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import io.linkremote.mobile.BuildConfig
 import io.linkremote.mobile.data.Prefs
 import io.linkremote.mobile.net.ConnectTarget
 import io.linkremote.mobile.net.DeviceItem
@@ -13,8 +16,11 @@ import io.linkremote.mobile.net.Proto
 import io.linkremote.mobile.net.SessionInfo
 import io.linkremote.mobile.net.SignalingClient
 import io.linkremote.mobile.rtc.RemoteSession
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
+import kotlin.concurrent.thread
 
 /** UI 与信令 / 会话之间的粘合层（用 Compose state 暴露给界面）。 */
 class AppController(context: Context) {
@@ -280,6 +286,68 @@ class AppController(context: Context) {
     private fun clientCodecs(): List<String> =
         if (prefs.codecPref.equals("h265", ignoreCase = true)) listOf("h265", "h264") else listOf("h264")
 
+    /** 版本更新检查（GitHub Release）。
+     */
+    data class UpdateInfo(val latest: String = "", val url: String = "", val hasUpdate: Boolean = false, val message: String = "")
+
+    var updateChecking by mutableStateOf(false)
+        private set
+    var updateInfo by mutableStateOf<UpdateInfo?>(null)
+        private set
+
+    fun checkUpdate() {
+        if (updateChecking) return
+        updateChecking = true
+        updateInfo = UpdateInfo(message = "正在检查更新…")
+        thread(name = "linkremote-update") {
+            var result: UpdateInfo
+            try {
+                val req = Request.Builder()
+                    .url("https://api.github.com/repos/pjnssb/linkremote/releases/latest")
+                    .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", "LinkRemote-Android")
+                    .build()
+                OkHttpClient().newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("GitHub HTTP " + resp.code)
+                    val body = JSONObject(resp.body?.string() ?: "{}")
+                    val tag = body.optString("tag_name", "").removePrefix("v")
+                    val url = body.optString("html_url", "")
+                    result = if (isNewerVersion(tag, BuildConfig.VERSION_NAME)) {
+                        UpdateInfo(tag, url, true, "发现新版本 " + tag + "（当前 " + BuildConfig.VERSION_NAME + "）")
+                    } else {
+                        UpdateInfo(tag, url, false, "已是最新版本（" + BuildConfig.VERSION_NAME + "）")
+                    }
+                }
+            } catch (e: Exception) {
+                result = UpdateInfo(message = "检查更新失败：" + (e.message ?: e.toString()))
+            }
+            main.post {
+                updateChecking = false
+                updateInfo = result
+            }
+        }
+    }
+
+    fun openDownload(url: String) {
+        if (url.isBlank()) return
+        try {
+            appContext.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun isNewerVersion(latest: String, current: String): Boolean {
+        val a = latest.split(Regex("[^0-9]")).filter { it.isNotEmpty() }.mapNotNull { it.toIntOrNull() }
+        val b = current.split(Regex("[^0-9]")).filter { it.isNotEmpty() }.mapNotNull { it.toIntOrNull() }
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
     /* ---------------- 局域网发现 ---------------- */
 
     fun scanLan() {

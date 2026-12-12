@@ -1,13 +1,18 @@
 // LinkRemote 桌面外壳（Electron）：承载 UI + 管理本机被控端 Agent 进程。
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme } = require("electron");
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeTheme, nativeImage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 
 let mainWindow = null;
+let tray = null;
 let agentProcess = null;
 let agentConfigPath = "";
+let quitting = false;
 const isDev = !app.isPackaged;
+const startupLaunch = process.argv.includes("--startup");
+const gotSingleInstance = app.requestSingleInstanceLock();
+if (!gotSingleInstance) app.quit();
 
 function webRoot() {
   if (isDev) return path.join(__dirname, "..", "web");
@@ -62,6 +67,62 @@ function stopHostAgent() {
   agentProcess = null;
 }
 
+function trayIconPath() {
+  const candidates = [
+    path.join(process.resourcesPath || "", "tray.png"),
+    path.join(__dirname, "tray.png"),
+  ];
+  for (const c of candidates) {
+    try { if (fs.existsSync(c)) return c; } catch (_) {}
+  }
+  return "";
+}
+
+function showMainWindow() {
+  if (!mainWindow) { createWindow(); return; }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function openHostPanelInWindow() {
+  if (!mainWindow) createWindow();
+  mainWindow.show();
+  mainWindow.loadFile(path.join(webRoot(), "host.html"), { query: { mode: "host" } });
+}
+
+function buildTrayMenu() {
+  const autoLaunch = app.getLoginItemSettings().openAtLogin;
+  return Menu.buildFromTemplate([
+    { label: "显示主窗口", click: showMainWindow },
+    { label: "打开被控面板", click: openHostPanelInWindow },
+    { type: "separator" },
+    {
+      label: "开机自启（后台常驻）",
+      type: "checkbox",
+      checked: autoLaunch,
+      click: (item) => {
+        app.setLoginItemSettings({ openAtLogin: item.checked, args: ["--startup"] });
+        tray?.setContextMenu(buildTrayMenu());
+      },
+    },
+    { type: "separator" },
+    { label: "退出 LinkRemote（停止被控端）", click: () => { quitting = true; app.quit(); } },
+  ]);
+}
+
+function createTray() {
+  const icon = trayIconPath();
+  try {
+    tray = new Tray(icon ? nativeImage.createFromPath(icon) : nativeImage.createEmpty());
+  } catch (e) {
+    console.error("tray create failed", e);
+    return;
+  }
+  tray.setToolTip("LinkRemote · 互连远程（后台运行中）");
+  tray.setContextMenu(buildTrayMenu());
+  tray.on("double-click", showMainWindow);
+}
 function createWindow() {
   nativeTheme.themeSource = "dark";
   mainWindow = new BrowserWindow({
@@ -83,18 +144,30 @@ function createWindow() {
   }
   mainWindow.loadFile(indexPath, { query: { mode: "desktop" } });
   if (isDev && process.env.LINKREMOTE_DEVTOOLS === "1") mainWindow.webContents.openDevTools({ mode: "detach" });
+  mainWindow.on("close", (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    mainWindow.hide();
+  });
   mainWindow.on("closed", () => { mainWindow = null; });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: "deny" }; });
 }
 
-app.whenReady().then(() => {
-  startHostAgent();
-  createWindow();
-  app.on("activate", () => { if (!mainWindow) createWindow(); });
-});
+if (gotSingleInstance) {
+  app.on("second-instance", () => showMainWindow());
+  app.whenReady().then(() => {
+    app.setAppUserModelId("io.linkremote.desktop");
+    startHostAgent();
+    createWindow();
+    createTray();
+    if (startupLaunch) mainWindow.hide();
+    app.on("activate", () => showMainWindow());
+  });
 
-app.on("window-all-closed", () => { stopHostAgent(); app.quit(); });
-app.on("before-quit", stopHostAgent);
+  // 关闭窗口不退出：隐藏到托盘，被控端继续后台运行。
+  app.on("window-all-closed", () => {});
+  app.on("before-quit", () => { quitting = true; stopHostAgent(); });
+}
 
 ipcMain.handle("linkremote:open-host", () => {
   if (!mainWindow) return;
@@ -106,11 +179,31 @@ ipcMain.handle("linkremote:open-controller", () => {
 });
 ipcMain.handle("linkremote:get-version", () => ({ app: app.getVersion(), electron: process.versions.electron }));
 ipcMain.handle("linkremote:set-auto-launch", (_e, enabled) => {
-  app.setLoginItemSettings({ openAtLogin: !!enabled, args: [] });
+  app.setLoginItemSettings({ openAtLogin: !!enabled, args: ["--startup"] });
+  if (tray) tray.setContextMenu(buildTrayMenu());
   return app.getLoginItemSettings().openAtLogin;
 });
 ipcMain.handle("linkremote:get-auto-launch", () => app.getLoginItemSettings().openAtLogin);
 ipcMain.handle("linkremote:open-external", (_e, url) => shell.openExternal(url));
+ipcMain.handle("linkremote:check-update", async () => {
+  try {
+    const res = await fetch("https://api.github.com/repos/pjnssb/linkremote/releases/latest", {
+      headers: { "User-Agent": "LinkRemote-Desktop", "Accept": "application/vnd.github+json" },
+    });
+    if (!res.ok) return { ok: false, error: "GitHub HTTP " + res.status };
+    const data = await res.json();
+    return {
+      ok: true,
+      latest: String(data.tag_name || "").replace(/^v/, ""),
+      name: data.name || "",
+      url: data.html_url || "",
+      notes: data.body || "",
+      publishedAt: data.published_at || "",
+    };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+});
 ipcMain.handle("linkremote:host-api", async (_e, req) => {
   const path = (req && req.path) || "/api/host/info";
   const method = (req && req.method) || "GET";

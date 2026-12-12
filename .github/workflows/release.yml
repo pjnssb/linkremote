@@ -62,13 +62,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.7"
-      - name: assembleDebug
+      - name: assembleRelease
         working-directory: android
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: android-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: android-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
   desktop:
@@ -127,7 +127,7 @@ jobs:
           cp artifacts/go-ubuntu-latest/linkremote-host   "release/linkremote-host-linux-amd64"
           cp artifacts/go-windows-latest/linkremote-server.exe "release/linkremote-server-windows-amd64.exe"
           cp artifacts/go-windows-latest/linkremote-host.exe   "release/linkremote-host-windows-amd64.exe"
-          cp artifacts/android-debug-apk/app-debug.apk "release/linkremote-android-$TAG-debug.apk"
+          cp artifacts/android-release-apk/app-release.apk "release/linkremote-android-$TAG-signed.apk"
           cp artifacts/desktop-windows-installer/*.exe "release/"
           ls -lh release
       - name: Create release

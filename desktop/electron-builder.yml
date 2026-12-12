@@ -11,6 +11,8 @@ extraResources:
     to: web
   - from: ../bin
     to: bin
+  - from: tray.png
+    to: tray.png
 win:
   target:
     - target: nsis

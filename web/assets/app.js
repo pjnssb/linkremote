@@ -630,6 +630,69 @@
   }
 
   /* ---------------- 设置页 ---------------- */
+  function versionParts(v) {
+    return String(v || "").replace(/^v/i, "").split(/[^0-9]/).filter((x) => x !== "").map(Number);
+  }
+  function isNewerVersion(latest, current) {
+    const a = versionParts(latest);
+    const b = versionParts(current);
+    const n = Math.max(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+      const x = a[i] || 0;
+      const y = b[i] || 0;
+      if (x !== y) return x > y;
+    }
+    return false;
+  }
+  async function initVersionLabel() {
+    let version = "1.0.3";
+    try {
+      if (window.linkremoteDesktop && window.linkremoteDesktop.getVersion) {
+        const info = await window.linkremoteDesktop.getVersion();
+        if (info && info.app) version = info.app;
+      } else {
+        const res = await fetch("/api/server");
+        if (res.ok) { const data = await res.json(); if (data && data.version) version = data.version; }
+      }
+    } catch (_) {}
+    state.appVersion = version;
+    const el = $("#about-version");
+    if (el) el.textContent = version + "（协议 v1）";
+  }
+  async function checkUpdate() {
+    const status = $("#update-status");
+    const openBtn = $("#open-update");
+    const current = state.appVersion || "1.0.3";
+    if (status) status.textContent = "正在检查更新…";
+    if (openBtn) openBtn.classList.add("hidden");
+    let release = null;
+    try {
+      if (window.linkremoteDesktop && window.linkremoteDesktop.checkUpdate) {
+        release = await window.linkremoteDesktop.checkUpdate();
+      } else {
+        const res = await fetch("https://api.github.com/repos/pjnssb/linkremote/releases/latest", {
+          headers: { "Accept": "application/vnd.github+json" },
+        });
+        if (!res.ok) throw new Error("GitHub HTTP " + res.status);
+        const data = await res.json();
+        release = { ok: true, latest: String(data.tag_name || "").replace(/^v/i, ""), url: data.html_url || "", notes: data.body || "" };
+      }
+    } catch (e) {
+      release = { ok: false, error: e && e.message ? e.message : String(e) };
+    }
+    if (!release || !release.ok) {
+      if (status) status.textContent = "检查更新失败：" + ((release && release.error) || "未知错误");
+      return;
+    }
+    const latest = String(release.latest || "").replace(/^v/i, "");
+    if (isNewerVersion(latest, current)) {
+      state.updateUrl = release.url || "https://github.com/pjnssb/linkremote/releases";
+      if (status) status.textContent = "发现新版本 " + latest + "（当前 " + current + "）";
+      if (openBtn) openBtn.classList.remove("hidden");
+    } else {
+      if (status) status.textContent = "已是最新版本（" + current + "）";
+    }
+  }
   function bindSettings() {
     const setValue = (id, v) => { const el = $("#" + id); if (el) el.value = v; };
     const setSwitch = (id, on) => { const el = $("#" + id); if (el) el.classList.toggle("on", !!on); };
@@ -647,7 +710,27 @@
     setSwitch("set-clipboard", state.settings.clipboard);
     setSwitch("set-files", state.settings.files);
     setSwitch("set-audio", state.settings.audio);
-    $("#about-version").textContent = "1.0.2（协议 v1）";
+    $("#about-version").textContent = "—";
+    if (window.linkremoteDesktop && window.linkremoteDesktop.setAutoLaunch) {
+      const row = $("#auto-launch-row");
+      if (row) row.classList.remove("hidden");
+      if (window.linkremoteDesktop.getAutoLaunch) {
+        window.linkremoteDesktop.getAutoLaunch().then((v) => setSwitch("set-auto-launch", !!v)).catch(() => {});
+      }
+      const sw = $("#set-auto-launch");
+      if (sw) sw.addEventListener("click", () => {
+        const enabled = sw.classList.contains("on");
+        window.linkremoteDesktop.setAutoLaunch(enabled).then((v) => setSwitch("set-auto-launch", !!v)).catch(() => setSwitch("set-auto-launch", !enabled));
+      });
+    }
+    const checkBtn = $("#check-update");
+    if (checkBtn) checkBtn.addEventListener("click", () => checkUpdate());
+    const openBtn = $("#open-update");
+    if (openBtn) openBtn.addEventListener("click", () => {
+      const url = state.updateUrl || "https://github.com/pjnssb/linkremote/releases";
+      if (window.linkremoteDesktop && window.linkremoteDesktop.openExternal) window.linkremoteDesktop.openExternal(url);
+      else window.open(url, "_blank", "noopener");
+    });
 
     $$(".lm-selector[data-setting]").forEach((box) => {
       $$(".lm-chip", box).forEach((chip) => {
@@ -780,6 +863,7 @@
     bindDropZone();
     renderRecent();
     state.mode = await detectMode();
+    await initVersionLabel();
     const directMode = state.mode === "direct";
     if (directMode) {
       $("#own-device-id").textContent = "直连模式";

@@ -117,8 +117,16 @@
     <section class="lm-panel">
       <h3>关于 <span class="hint">LinkRemote</span></h3>
       <div class="lm-kv"><span class="k">版本</span><span class="v" id="about-version">—</span></div>
-      <div class="lm-kv"><span class="k">协议</span><span class="v">WebRTC · H.264 · Opus · DataChannel</span></div>
+      <div class="lm-kv"><span class="k">协议</span><span class="v">WebRTC · H.264/H.265 · Opus · DataChannel</span></div>
       <div class="lm-kv"><span class="k">优化</span><span class="v">硬件编码 · 自适应码率 · 局域网/IPv6 直连 · TURN 兜底</span></div>
+      <button class="lm-btn ghost" id="check-update" style="margin-top:12px">检查更新</button>
+      <button class="lm-btn ghost hidden" id="open-update" style="margin-top:12px;margin-left:8px">打开下载页</button>
+      <div class="lm-note" id="update-status">从 GitHub Release 检查最新版本</div>
+      <div class="lm-toggle hidden" id="auto-launch-row" style="margin-top:10px">
+        <div><div class="t">开机自启（后台常驻）</div><div class="d">登录 Windows 后自动启动并隐藏到托盘，被控端持续可用</div></div>
+        <div class="lm-switch" id="set-auto-launch"></div>
+      </div>
+      <div class="lm-note">关闭主窗口会隐藏到系统托盘，被控端继续后台运行；只有托盘菜单“退出”才会完全停止。</div>
       <div class="lm-note">界面版式与操作流程参考同类远控软件的常用布局，图标/品牌为原创素材。远程控制请仅用于自己的设备或已获授权的设备。</div>
     </section>
   </div>

@@ -3,6 +3,12 @@ plugins {
     id "org.jetbrains.kotlin.android"
 }
 
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
+}
+
 android {
     namespace "io.linkremote.mobile"
     compileSdk 34
@@ -11,13 +17,26 @@ android {
         applicationId "io.linkremote.mobile"
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName "1.0.2"
+        versionCode 4
+        versionName "1.0.3"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(keystoreProperties["storeFile"] ?: "linkremote.keystore")
+            storePassword keystoreProperties["storePassword"] ?: "linkremote2026"
+            keyAlias keystoreProperties["keyAlias"] ?: "linkremote"
+            keyPassword keystoreProperties["keyPassword"] ?: "linkremote2026"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig signingConfigs.release
+        }
         release {
             minifyEnabled false
+            signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
@@ -26,7 +45,7 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     packagingOptions {
         resources.excludes += ["/META-INF/{AL2.0,LGPL2.1}"]

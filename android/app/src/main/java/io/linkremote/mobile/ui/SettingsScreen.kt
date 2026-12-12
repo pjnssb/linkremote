@@ -27,6 +27,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.linkremote.mobile.BuildConfig
 
 @Composable
 fun SettingsScreen(controller: AppController, onBack: () -> Unit) {
@@ -162,6 +163,37 @@ fun SettingsScreen(controller: AppController, onBack: () -> Unit) {
             Text(savedTip, color = LinkOk, fontSize = 12.sp)
         }
 
+        Spacer(Modifier.height(16.dp))
+        LinkCard(Modifier.fillMaxWidth()) {
+            Column {
+                Text("版本与更新", color = LinkText, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text("当前版本 " + BuildConfig.VERSION_NAME, color = LinkMuted, fontSize = 12.sp)
+                val upd = controller.updateInfo
+                Text(
+                    if (upd == null) "从 GitHub Release 检查最新版本" else upd.message,
+                    color = if (upd?.hasUpdate == true) LinkOk else LinkMuted2,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(
+                        if (controller.updateChecking) "检查中…" else "检查更新",
+                        color = LinkAccent,
+                        fontSize = 13.sp,
+                        modifier = Modifier.clickable { controller.checkUpdate() }.padding(vertical = 4.dp),
+                    )
+                    if (upd?.hasUpdate == true) {
+                        Text(
+                            "打开下载页",
+                            color = LinkAccent,
+                            fontSize = 13.sp,
+                            modifier = Modifier.clickable { controller.openDownload(upd.url) }.padding(vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(24.dp))
         Text(
             "本软件为原创实现，界面版式参考同类远控软件；请仅控制自己的设备或已获授权的设备。",

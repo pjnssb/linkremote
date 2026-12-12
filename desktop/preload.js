@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld("linkremoteDesktop", {
   setAutoLaunch: (enabled) => ipcRenderer.invoke("linkremote:set-auto-launch", enabled),
   getAutoLaunch: () => ipcRenderer.invoke("linkremote:get-auto-launch"),
   openExternal: (url) => ipcRenderer.invoke("linkremote:open-external", url),
+  checkUpdate: () => ipcRenderer.invoke("linkremote:check-update"),
   hostApi: (path, method, body) => ipcRenderer.invoke("linkremote:host-api", { path, method, body }),
   onAgentLog: (cb) => ipcRenderer.on("agent-log", (_e, text) => cb(text)),
 });
