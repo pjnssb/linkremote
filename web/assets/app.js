@@ -647,7 +647,7 @@
     setSwitch("set-clipboard", state.settings.clipboard);
     setSwitch("set-files", state.settings.files);
     setSwitch("set-audio", state.settings.audio);
-    $("#about-version").textContent = "1.0.1（协议 v1）";
+    $("#about-version").textContent = "1.0.2（协议 v1）";
 
     $$(".lm-selector[data-setting]").forEach((box) => {
       $$(".lm-chip", box).forEach((chip) => {
