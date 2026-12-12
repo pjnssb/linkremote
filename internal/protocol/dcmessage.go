@@ -65,6 +65,7 @@ type HelloPayload struct {
 	Monitors    []MonitorInfo `json:"monitors"`
 	Caps        Capabilities  `json:"caps"`
 	Encoder     string        `json:"encoder"`
+	Codec       string        `json:"codec,omitempty"`
 	Resolution  string        `json:"resolution"`
 	FPS         int           `json:"fps"`
 	BitrateKbps int           `json:"bitrateKbps"`
@@ -83,6 +84,7 @@ type SettingsPayload struct {
 	Audio          bool   `json:"audio"`
 	Cursor         bool   `json:"cursor"`
 	Adaptive       bool   `json:"adaptive"`
+	Codec          string `json:"codec,omitempty"`
 	Mode           string `json:"mode,omitempty"`
 }
 

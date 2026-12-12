@@ -39,6 +39,7 @@ type pendingJoin struct {
 	RequestID          string
 	DeviceID           string
 	Mode               string
+	Codecs             []string
 	ControllerName     string
 	ControllerPlatform string
 	Host               *hostConn

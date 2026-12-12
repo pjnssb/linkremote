@@ -121,6 +121,7 @@
         platform: "web",
         requestId: randomId(),
         mode: "control",
+        codecs: Array.isArray(opts.codecs) ? opts.codecs : ["h264"],
       });
       // 等待 direct.auth.result（由 _onDirectAuth 继续）
       this.setStatus("auth", "验证身份中…");
@@ -215,6 +216,10 @@
     async handleSignal(sig) {
       if (!sig || !sig.sessionId || sig.sessionId !== this.sessionId) return;
       if (!this.pc) { this.pendingSignals.push(sig); return; }
+      if (sig.kind === "restart") {
+        await this.restartPeer();
+        return;
+      }
       if (sig.kind === "offer") {
         try {
           await this.pc.setRemoteDescription({ type: "offer", sdp: sig.sdp });
@@ -227,7 +232,14 @@
           await this.pc.setLocalDescription(answer);
           this.sendSignal({ kind: "answer", sdp: answer.sdp });
         } catch (e) {
-          this.setStatus("error", "处理被控端 Offer 失败：" + e.message);
+          if (!this.codecFallbackRequested) {
+            this.codecFallbackRequested = true;
+            this.setStatus("negotiation", "H.265 协商失败，正在回退 H.264…");
+            this.sendSignal({ kind: "restart", reason: "codec_unsupported" });
+            this.restartPeer();
+          } else {
+            this.setStatus("error", "处理被控端 Offer 失败：" + e.message);
+          }
         }
       } else if (sig.kind === "candidate" && sig.candidate) {
         if (this.remoteDescSet) {
@@ -238,6 +250,23 @@
       } else if (sig.kind === "bye") {
         this.finish("被控端已断开");
       }
+    }
+
+    // 被控端从 H.265 回退到 H.264 时会先发 restart，控制端需要重建 PeerConnection。
+    async restartPeer() {
+      this.setStatus("negotiation", "编码回退，重新协商…");
+      if (this.pc) {
+        try { this.pc.close(); } catch (_) {}
+        this.pc = null;
+      }
+      this.remoteDescSet = false;
+      this.pendingRemoteCandidates = [];
+      this.pendingSignals = [];
+      this.transportReadyDone = false;
+      this.ctrl = null;
+      this.inputDC = null;
+      this.fileDC = null;
+      await this.setupPeer(this.iceServers || []);
     }
 
     onTransportReady() {
@@ -415,6 +444,7 @@
         case "hello":
           this.hostInfo = d;
           this.monitors = d.monitors || [];
+          if (d.codec) this.setEncoder((d.encoder || "") + (d.encoder ? " · " : "") + String(d.codec).toUpperCase());
           this.emitHost("hello", d);
           break;
         case "stats":

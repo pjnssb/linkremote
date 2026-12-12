@@ -26,6 +26,8 @@ type CaptureSettings struct {
 	Height         int
 	BitrateKbps    int
 	Encoder        string
+	Codec          string // h264 | h265
+	PayloadType    uint8  // 96 | 97
 	Method         string
 	Cursor         bool
 	LowLatency     bool
@@ -43,6 +45,7 @@ type CaptureStats struct {
 	Width       int
 	Height      int
 	Encoder     string
+	Codec       string
 	Method      string
 }
 
@@ -65,8 +68,9 @@ type CapturePipeline struct {
 	done   chan struct{}
 	active atomic.Bool
 
-	encoder *Encoder
-	method  string
+	encoder     *Encoder
+	method      string
+	payloadType uint8
 
 	// RTP 重写状态
 	baseIn   uint32
@@ -113,12 +117,29 @@ func (p *CapturePipeline) Start() error {
 }
 
 func (p *CapturePipeline) startWithFallback() error {
+	codec := strings.ToLower(p.settings.Codec)
+	if codec != "h265" {
+		codec = "h264"
+	}
 	encs := p.agent.Encoders()
 	candidates := []*Encoder{}
 	if p.settings.Encoder != "" && !strings.EqualFold(p.settings.Encoder, "auto") {
-		candidates = append(candidates, encs.Resolve(p.settings.Encoder))
+		if enc := encs.ResolveForCodec(codec, p.settings.Encoder); enc != nil {
+			candidates = append(candidates, enc)
+		}
 	}
-	candidates = append(candidates, encs.Resolve("auto"))
+	if enc := encs.ResolveForCodec(codec, "auto"); enc != nil {
+		candidates = append(candidates, enc)
+	}
+	if len(candidates) == 0 {
+		// 请求的编码没有任何可用编码器（例如没有 HEVC 硬编/软编），回退 H.264。
+		codec = "h264"
+		p.settings.Codec = "h264"
+		p.settings.PayloadType = 96
+		if enc := encs.ResolveForCodec("h264", "auto"); enc != nil {
+			candidates = append(candidates, enc)
+		}
+	}
 	seen := map[string]bool{}
 	var uniq []*Encoder
 	for _, e := range candidates {
@@ -183,6 +204,18 @@ func (p *CapturePipeline) startOnce(enc *Encoder, method string) error {
 	p.fpsCount = 0
 	p.fpsAt = time.Now()
 	p.encodeMs = 0
+	codec := strings.ToLower(p.settings.Codec)
+	if codec != "h265" {
+		codec = "h264"
+	}
+	p.mu.Lock()
+	p.payloadType = enc.PayloadType
+	if p.payloadType == 0 {
+		p.payloadType = payloadTypeFor(codec)
+	}
+	p.settings.Codec = codec
+	p.settings.PayloadType = p.payloadType
+	p.mu.Unlock()
 
 	// 1) 本地 UDP 端口接收 ffmpeg 的 RTP 输出。
 	conn, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 0})
@@ -203,7 +236,7 @@ func (p *CapturePipeline) startOnce(enc *Encoder, method string) error {
 		"-flush_packets", "1",
 		"-muxdelay", "0",
 		"-muxpreload", "0",
-		"-f", "rtp", "-payload_type", "96", rtpAddr,
+		"-f", "rtp", "-payload_type", fmt.Sprint(p.payloadType), rtpAddr,
 	)
 	cmd := exec.Command(p.agent.Encoders().FFMpegPath(), args...)
 	// Windows 下不创建可见窗口；其余平台同样使用无窗口模式。
@@ -368,7 +401,7 @@ func (p *CapturePipeline) readRTP(conn *net.UDPConn) {
 			p.lastTS = outTS
 		}
 		pkt.SSRC = 0x4C524D54 // "LRMT"
-		pkt.PayloadType = 96
+		pkt.PayloadType = p.payloadType
 		pkt.SequenceNumber = p.seq
 		p.seq++
 		pkt.Timestamp = outTS
@@ -389,12 +422,26 @@ func (p *CapturePipeline) readRTP(conn *net.UDPConn) {
 }
 
 func (p *CapturePipeline) recordSPSPPS(pkt *rtp.Packet) {
-	if pkt.PayloadType != 96 || len(pkt.Payload) == 0 {
+	p.mu.Lock()
+	pt := p.payloadType
+	codec := strings.ToLower(p.settings.Codec)
+	p.mu.Unlock()
+	if pkt.PayloadType != pt || len(pkt.Payload) == 0 {
 		return
 	}
-	switch pkt.Payload[0] & 0x1F {
-	case 7, 8:
-		// 仅记录，用于调试 SDP 参数集。
+	var hit bool
+	if codec == "h265" {
+		if len(pkt.Payload) >= 2 {
+			nalType := (pkt.Payload[0] >> 1) & 0x3F
+			hit = nalType >= 32 && nalType <= 34 // VPS/SPS/PPS
+		}
+	} else {
+		switch pkt.Payload[0] & 0x1F {
+		case 7, 8:
+			hit = true
+		}
+	}
+	if hit {
 		p.mu.Lock()
 		if p.spsPPS == "" {
 			p.spsPPS = fmt.Sprintf("%x", pkt.Payload[:min(len(pkt.Payload), 64)])
@@ -518,7 +565,7 @@ func (p *CapturePipeline) Stats() CaptureStats {
 	return CaptureStats{
 		FPS: fps, BitrateKbps: kbps, Bytes: p.bytes.Load(), Frames: p.frames.Load(),
 		EncodeMs: p.encodeMs, Width: p.settings.Width, Height: p.settings.Height,
-		Encoder: p.encoderName(), Method: p.method,
+		Encoder: p.encoderName(), Codec: p.CodecName(), Method: p.method,
 	}
 }
 
@@ -533,6 +580,16 @@ func (p *CapturePipeline) EncoderName() string {
 }
 
 func (p *CapturePipeline) encoderName() string { return p.EncoderName() }
+
+// CodecName 返回当前使用的编码（h264 / h265）。
+func (p *CapturePipeline) CodecName() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if strings.EqualFold(p.settings.Codec, "h265") {
+		return "h265"
+	}
+	return "h264"
+}
 
 func min(a, b int) int {
 	if a < b {

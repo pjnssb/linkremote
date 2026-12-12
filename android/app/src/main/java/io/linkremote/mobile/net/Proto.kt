@@ -28,7 +28,7 @@ object Proto {
             put("clientVersion", "1.0.0")
         }
 
-    fun join(deviceId: String, password: String, requestId: String, clientName: String): JSONObject =
+    fun join(deviceId: String, password: String, requestId: String, clientName: String, codecs: List<String>): JSONObject =
         JSONObject().apply {
             put("deviceId", deviceId)
             put("password", password)
@@ -36,16 +36,24 @@ object Proto {
             put("clientName", clientName)
             put("platform", "android")
             put("mode", "control")
+            put("codecs", codecsArray(codecs))
         }
 
-    fun directAuth(password: String, clientName: String, requestId: String): JSONObject =
+    fun directAuth(password: String, clientName: String, requestId: String, codecs: List<String>): JSONObject =
         JSONObject().apply {
             put("password", password)
             put("clientName", clientName)
             put("platform", "android")
             put("requestId", requestId)
             put("mode", "control")
+            put("codecs", codecsArray(codecs))
         }
+
+    private fun codecsArray(codecs: List<String>): JSONArray {
+        val arr = JSONArray()
+        codecs.forEach { arr.put(it) }
+        return arr
+    }
 
     fun signal(sessionId: String, kind: String, sdp: String? = null, candidate: JSONObject? = null): JSONObject =
         JSONObject().apply {

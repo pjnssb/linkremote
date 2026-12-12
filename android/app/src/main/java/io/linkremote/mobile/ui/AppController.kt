@@ -137,7 +137,7 @@ class AppController(context: Context) {
         connecting = true
         joinRequestId = "android-" + System.currentTimeMillis()
         pendingJoinDevice = deviceId
-        sig.send("join", Proto.join(deviceId, password, joinRequestId, "Android 控制端"))
+        sig.send("join", Proto.join(deviceId, password, joinRequestId, "Android 控制端", clientCodecs()))
         statusText = "已发送连接请求，等待被控端确认…"
     }
 
@@ -174,7 +174,7 @@ class AppController(context: Context) {
         val wsUrl = base.replace("http://", "ws://").replace("https://", "wss://") + "/direct/ws"
         val sig = SignalingClient(object : SignalingClient.Listener {
             override fun onOpen() {
-                sig.send("direct.auth", Proto.directAuth(password, "Android 控制端", "android-" + System.currentTimeMillis()))
+                sig.send("direct.auth", Proto.directAuth(password, "Android 控制端", "android-" + System.currentTimeMillis(), clientCodecs()))
                 statusText = "直连验证中…"
             }
 
@@ -278,6 +278,10 @@ class AppController(context: Context) {
     }
 
     fun leaveRemote() = closeRemote("你已断开连接")
+
+    /** 本端支持的视频编码列表：默认仅 H.264；开启“尝试 H.265”后声明 H.265（失败由被控端自动回退）。 */
+    private fun clientCodecs(): List<String> =
+        if (prefs.codecPref.equals("h265", ignoreCase = true)) listOf("h265", "h264") else listOf("h264")
 
     /* ---------------- 局域网发现 ---------------- */
 

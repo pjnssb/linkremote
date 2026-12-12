@@ -29,6 +29,7 @@
     "minBitrateKbps": 800,
     "maxBitrateKbps": 20000,
     "encoder": "auto",
+    "codec": "auto",
     "method": "auto",
     "cursor": true,
     "audio": false,

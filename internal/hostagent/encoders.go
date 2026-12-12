@@ -2,7 +2,6 @@ package hostagent
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os/exec"
@@ -11,12 +10,14 @@ import (
 	"time"
 )
 
-// Encoder 描述一个可用的 H.264 编码器。
+// Encoder 描述一个可用的视频编码器（H.264 或 H.265/HEVC）。
 type Encoder struct {
-	Name     string // ffmpeg 编码器名，例如 h264_nvenc
-	Display  string // 界面展示名，例如 NVENC
-	Hardware bool
-	Args     func(bitrateKbps, gop, fps int) []string
+	Name        string // ffmpeg 编码器名，例如 h264_nvenc / hevc_nvenc
+	Display     string // 界面展示名，例如 NVENC
+	Codec       string // h264 | h265
+	Hardware    bool
+	PayloadType uint8 // H.264=96，H.265=97
+	Args        func(bitrateKbps, gop, fps int) []string
 }
 
 // EncoderSet 负责探测 ffmpeg、硬件编码器与采集方式（Desktop Duplication / GDI）。
@@ -30,101 +31,151 @@ type EncoderSet struct {
 	version   string
 	available map[string]bool
 	methods   map[string]bool // ddagrab / gdigrab
-	preferred *Encoder
-	returns   []*Encoder
+	all       []*Encoder
+	byCodec   map[string][]*Encoder
+	preferred map[string]*Encoder
 }
 
-// NewEncoderSet 创建编码器集合，Probe 之前所有查询返回保守的软编结果。
+// NewEncoderSet 创建编码器集合；Probe 之前返回保守的软编结果。
 func NewEncoderSet(ffmpegPath string, logger *slog.Logger) *EncoderSet {
 	if strings.TrimSpace(ffmpegPath) == "" {
 		ffmpegPath = "ffmpeg"
 	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	x264 := encoderFor("h264", "libx264")
 	e := &EncoderSet{
 		ffmpegPath: ffmpegPath,
 		log:        logger.With("component", "encoder"),
 		available:  map[string]bool{},
 		methods:    map[string]bool{},
+		byCodec:    map[string][]*Encoder{"h264": {x264}},
+		preferred:  map[string]*Encoder{"h264": x264},
+		all:        []*Encoder{x264},
 	}
-	e.preferred = &Encoder{Name: "libx264", Display: "x264", Hardware: false, Args: x264Args}
-	e.returns = []*Encoder{e.preferred}
 	return e
 }
 
 // FFMpegPath 返回 ffmpeg 可执行文件路径。
 func (e *EncoderSet) FFMpegPath() string { return e.ffmpegPath }
 
-// CandidateEncoders 返回候选顺序：硬件优先，最后软编兜底。
+func encoderFor(codec, name string) *Encoder {
+	switch name {
+	case "h264_nvenc":
+		return &Encoder{Name: name, Display: "NVENC", Codec: codec, Hardware: true, PayloadType: payloadFor(codec), Args: h264NVENCArgs}
+	case "h264_amf":
+		return &Encoder{Name: name, Display: "AMF", Codec: codec, Hardware: true, PayloadType: payloadFor(codec), Args: h264AMFArgs}
+	case "h264_qsv":
+		return &Encoder{Name: name, Display: "QSV", Codec: codec, Hardware: true, PayloadType: payloadFor(codec), Args: h264QSVArgs}
+	case "hevc_nvenc":
+		return &Encoder{Name: name, Display: "NVENC", Codec: codec, Hardware: true, PayloadType: payloadFor(codec), Args: hevcNVENCArgs}
+	case "hevc_amf":
+		return &Encoder{Name: name, Display: "AMF", Codec: codec, Hardware: true, PayloadType: payloadFor(codec), Args: hevcAMFArgs}
+	case "hevc_qsv":
+		return &Encoder{Name: name, Display: "QSV", Codec: codec, Hardware: true, PayloadType: payloadFor(codec), Args: hevcQSVArgs}
+	case "libx265":
+		return &Encoder{Name: name, Display: "x265", Codec: codec, Hardware: false, PayloadType: payloadFor(codec), Args: x265Args}
+	default:
+		return &Encoder{Name: "libx264", Display: "x264", Codec: "h264", Hardware: false, PayloadType: 96, Args: x264Args}
+	}
+}
+
+func payloadFor(codec string) uint8 {
+	if codec == "h265" {
+		return 97
+	}
+	return 96
+}
+
 func candidateEncoders() []*Encoder {
 	return []*Encoder{
-		{Name: "h264_nvenc", Display: "NVENC", Hardware: true, Args: nvencArgs},
-		{Name: "h264_amf", Display: "AMF", Hardware: true, Args: amfArgs},
-		{Name: "h264_qsv", Display: "QSV", Hardware: true, Args: qsvArgs},
-		{Name: "libx264", Display: "x264", Hardware: false, Args: x264Args},
+		encoderFor("h264", "h264_nvenc"),
+		encoderFor("h265", "hevc_nvenc"),
+		encoderFor("h264", "h264_amf"),
+		encoderFor("h265", "hevc_amf"),
+		encoderFor("h264", "h264_qsv"),
+		encoderFor("h265", "hevc_qsv"),
+		encoderFor("h264", "libx264"),
+		encoderFor("h265", "libx265"),
 	}
 }
 
-func nvencArgs(bitrateKbps, gop, fps int) []string {
+func h264NVENCArgs(bitrateKbps, gop, fps int) []string {
 	return []string{
-		"-c:v", "h264_nvenc",
-		"-preset", "p1",
-		"-tune", "ll",
-		"-rc", "cbr",
-		"-b:v", fmt.Sprintf("%dk", bitrateKbps),
-		"-maxrate", fmt.Sprintf("%dk", bitrateKbps),
-		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2),
-		"-g", fmt.Sprint(gop),
-		"-bf", "0",
+		"-c:v", "h264_nvenc", "-preset", "p1", "-tune", "ll", "-rc", "cbr",
+		"-b:v", fmt.Sprintf("%dk", bitrateKbps), "-maxrate", fmt.Sprintf("%dk", bitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2), "-g", fmt.Sprint(gop), "-bf", "0",
 		"-profile:v", "baseline",
 	}
 }
 
-func amfArgs(bitrateKbps, gop, fps int) []string {
+func hevcNVENCArgs(bitrateKbps, gop, fps int) []string {
 	return []string{
-		"-c:v", "h264_amf",
-		"-usage", "lowlatency",
-		"-quality", "speed",
-		"-rc", "cbr",
-		"-b:v", fmt.Sprintf("%dk", bitrateKbps),
-		"-maxrate", fmt.Sprintf("%dk", bitrateKbps),
-		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2),
-		"-g", fmt.Sprint(gop),
-		"-bf", "0",
+		"-c:v", "hevc_nvenc", "-preset", "p1", "-tune", "ll", "-rc", "cbr",
+		"-b:v", fmt.Sprintf("%dk", bitrateKbps), "-maxrate", fmt.Sprintf("%dk", bitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2), "-g", fmt.Sprint(gop), "-bf", "0",
+		"-profile:v", "main",
+	}
+}
+
+func h264AMFArgs(bitrateKbps, gop, fps int) []string {
+	return []string{
+		"-c:v", "h264_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cbr",
+		"-b:v", fmt.Sprintf("%dk", bitrateKbps), "-maxrate", fmt.Sprintf("%dk", bitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2), "-g", fmt.Sprint(gop), "-bf", "0",
 		"-profile:v", "baseline",
 	}
 }
 
-func qsvArgs(bitrateKbps, gop, fps int) []string {
+func hevcAMFArgs(bitrateKbps, gop, fps int) []string {
 	return []string{
-		"-c:v", "h264_qsv",
-		"-preset", "veryfast",
-		"-rc", "cbr",
-		"-b:v", fmt.Sprintf("%dk", bitrateKbps),
-		"-maxrate", fmt.Sprintf("%dk", bitrateKbps),
-		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2),
-		"-g", fmt.Sprint(gop),
-		"-bf", "0",
-		"-look_ahead", "0",
-		"-profile:v", "baseline",
+		"-c:v", "hevc_amf", "-usage", "lowlatency", "-quality", "speed", "-rc", "cbr",
+		"-b:v", fmt.Sprintf("%dk", bitrateKbps), "-maxrate", fmt.Sprintf("%dk", bitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2), "-g", fmt.Sprint(gop), "-bf", "0",
+		"-profile:v", "main",
+	}
+}
+
+func h264QSVArgs(bitrateKbps, gop, fps int) []string {
+	return []string{
+		"-c:v", "h264_qsv", "-preset", "veryfast", "-rc", "cbr",
+		"-b:v", fmt.Sprintf("%dk", bitrateKbps), "-maxrate", fmt.Sprintf("%dk", bitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2), "-g", fmt.Sprint(gop), "-bf", "0",
+		"-look_ahead", "0", "-profile:v", "baseline",
+	}
+}
+
+func hevcQSVArgs(bitrateKbps, gop, fps int) []string {
+	return []string{
+		"-c:v", "hevc_qsv", "-preset", "veryfast", "-rc", "cbr",
+		"-b:v", fmt.Sprintf("%dk", bitrateKbps), "-maxrate", fmt.Sprintf("%dk", bitrateKbps),
+		"-bufsize", fmt.Sprintf("%dk", bitrateKbps*2), "-g", fmt.Sprint(gop), "-bf", "0",
+		"-look_ahead", "0", "-profile:v", "main",
 	}
 }
 
 func x264Args(bitrateKbps, gop, fps int) []string {
 	return []string{
-		"-c:v", "libx264",
-		"-preset", "ultrafast",
-		"-tune", "zerolatency",
-		"-profile:v", "baseline",
-		"-b:v", fmt.Sprintf("%dk", bitrateKbps),
-		"-maxrate", fmt.Sprintf("%dk", bitrateKbps),
-		"-bufsize", fmt.Sprintf("%dk", bitrateKbps/2),
-		"-g", fmt.Sprint(gop),
-		"-keyint_min", fmt.Sprint(gop),
-		"-bf", "0",
+		"-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+		"-profile:v", "baseline", "-b:v", fmt.Sprintf("%dk", bitrateKbps),
+		"-maxrate", fmt.Sprintf("%dk", bitrateKbps), "-bufsize", fmt.Sprintf("%dk", bitrateKbps/2),
+		"-g", fmt.Sprint(gop), "-keyint_min", fmt.Sprint(gop), "-bf", "0",
 		"-x264-params", "bframes=0:ref=1:no-scenecut=1:repeat_headers=1",
 	}
 }
 
-// Probe 探测 ffmpeg 版本、可用编码器与采集方式；结果缓存，重复调用无副作用。
+func x265Args(bitrateKbps, gop, fps int) []string {
+	return []string{
+		"-c:v", "libx265", "-preset", "ultrafast", "-tune", "zerolatency",
+		"-profile:v", "main", "-b:v", fmt.Sprintf("%dk", bitrateKbps),
+		"-maxrate", fmt.Sprintf("%dk", bitrateKbps), "-bufsize", fmt.Sprintf("%dk", bitrateKbps/2),
+		"-g", fmt.Sprint(gop), "-keyint_min", fmt.Sprint(gop), "-bf", "0",
+		"-x265-params", "bframes=0:ref=1:no-scenecut=1:repeat_headers=1",
+	}
+}
+
+// Probe 探测 ffmpeg 版本、H.264/H.265 可用编码器与采集方式；结果缓存。
 func (e *EncoderSet) Probe(ctx context.Context) error {
 	e.mu.Lock()
 	if e.probed {
@@ -133,7 +184,6 @@ func (e *EncoderSet) Probe(ctx context.Context) error {
 	}
 	e.mu.Unlock()
 
-	var firstErr error
 	version, err := e.runText(ctx, "-hide_banner", "-version")
 	if err != nil {
 		e.mu.Lock()
@@ -158,24 +208,33 @@ func (e *EncoderSet) Probe(ctx context.Context) error {
 		}
 	}
 
-	// 逐个真实编码 1 帧，排除“存在编码器但缺少驱动/硬件”的情况。
-	var working []*Encoder
+	working := make([]*Encoder, 0, len(list))
 	for _, enc := range candidateEncoders() {
 		if !list[enc.Name] {
 			continue
 		}
 		if err := e.testEncode(ctx, enc); err != nil {
-			e.log.Warn("编码器自检失败", "encoder", enc.Name, "error", err)
-			if firstErr == nil {
-				firstErr = err
-			}
+			e.log.Warn("编码器自检失败", "encoder", enc.Name, "codec", enc.Codec, "error", err)
 			continue
 		}
 		working = append(working, enc)
 	}
 	if len(working) == 0 {
-		// 兜底：强制使用 libx264（若 ffmpeg 存在但测试失败，仍尝试运行）。
-		working = []*Encoder{{Name: "libx264", Display: "x264", Hardware: false, Args: x264Args}}
+		working = []*Encoder{encoderFor("h264", "libx264")}
+	}
+
+	byCodec := map[string][]*Encoder{"h264": {}, "h265": {}}
+	preferred := map[string]*Encoder{}
+	for _, enc := range working {
+		byCodec[enc.Codec] = append(byCodec[enc.Codec], enc)
+		if preferred[enc.Codec] == nil {
+			preferred[enc.Codec] = enc
+		}
+	}
+	if len(byCodec["h264"]) == 0 {
+		if len(byCodec["h265"]) > 0 {
+			e.log.Warn("H.264 编码器不可用，将强制使用 H.265")
+		}
 	}
 
 	methods := map[string]bool{}
@@ -193,10 +252,19 @@ func (e *EncoderSet) Probe(ctx context.Context) error {
 	e.probed = true
 	e.available = list
 	e.methods = methods
-	e.returns = working
-	e.preferred = working[0]
+	e.all = working
+	e.byCodec = byCodec
+	e.preferred = preferred
 	e.mu.Unlock()
-	e.log.Info("编码器探测完成", "ffmpeg", e.version, "preferred", e.preferred.Display, "methods", methods)
+
+	h264Name, h265Name := "none", "none"
+	if p := preferred["h264"]; p != nil {
+		h264Name = p.Display
+	}
+	if p := preferred["h265"]; p != nil {
+		h265Name = p.Display
+	}
+	e.log.Info("编码器探测完成", "ffmpeg", e.version, "h264", h264Name, "h265", h265Name, "methods", methods)
 	return nil
 }
 
@@ -218,56 +286,87 @@ func (e *EncoderSet) testCapture(ctx context.Context, method string) error {
 	return e.runCommand(ctx, args...)
 }
 
-// Has 判断某个 ffmpeg 组件/采集方式是否可用。
+// Has 判断采集方式是否可用。
 func (e *EncoderSet) Has(name string) bool {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	if e.available[name] {
-		return true
-	}
-	return e.methods[name]
+	return e.available[name] || e.methods[name]
 }
 
-// Preferred 返回首选编码器。
-func (e *EncoderSet) Preferred() *Encoder {
+// SupportsCodec 判断某编码（h264/h265）是否有可用编码器。
+func (e *EncoderSet) SupportsCodec(codec string) bool {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	if e.preferred == nil {
-		return &Encoder{Name: "libx264", Display: "x264", Hardware: false, Args: x264Args}
-	}
-	return e.preferred
+	return len(e.byCodec[strings.ToLower(codec)]) > 0
 }
 
-// Resolve 按配置解析编码器：auto 使用首选；指定硬件不可用时回退软编。
+// Preferred 返回 H.264 首选编码器（兼容旧调用）。
+func (e *EncoderSet) Preferred() *Encoder { return e.PreferredForCodec("h264") }
+
+// PreferredForCodec 返回指定编码的首选编码器。
+func (e *EncoderSet) PreferredForCodec(codec string) *Encoder {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	codec = strings.ToLower(codec)
+	if p := e.preferred[codec]; p != nil {
+		return p
+	}
+	if codec == "h265" {
+		if p := e.preferred["h264"]; p != nil {
+			return p
+		}
+	}
+	return encoderFor("h264", "libx264")
+}
+
+// Resolve 按配置解析 H.264 编码器（兼容旧调用）。
 func (e *EncoderSet) Resolve(preference string) *Encoder {
+	return e.ResolveForCodec("h264", preference)
+}
+
+// ResolveForCodec 在指定编码内解析编码器：
+//   - auto/空 → 该编码的首选；
+//   - hardware/hw → 该编码的硬件编码器；
+//   - software/sw → 该编码的软件编码器；
+//   - 指定名字/展示名匹配。
+func (e *EncoderSet) ResolveForCodec(codec, preference string) *Encoder {
+	codec = strings.ToLower(strings.TrimSpace(codec))
+	if codec != "h265" {
+		codec = "h264"
+	}
 	e.mu.RLock()
 	defer e.mu.RUnlock()
+	list := e.byCodec[codec]
 	p := strings.ToLower(strings.TrimSpace(preference))
 	if p == "" || p == "auto" {
-		if e.preferred != nil {
-			return e.preferred
+		if pref := e.preferred[codec]; pref != nil {
+			return pref
 		}
-		return &Encoder{Name: "libx264", Display: "x264", Args: x264Args}
+		return nil
 	}
-	for _, enc := range e.returns {
+	for _, enc := range list {
 		if strings.EqualFold(enc.Name, p) || strings.EqualFold(enc.Display, p) {
 			return enc
 		}
 	}
 	switch p {
 	case "hardware", "hw":
-		for _, enc := range e.returns {
+		for _, enc := range list {
 			if enc.Hardware {
 				return enc
 			}
 		}
-	case "software", "sw", "x264":
-		return &Encoder{Name: "libx264", Display: "x264", Hardware: false, Args: x264Args}
+	case "software", "sw", "x264", "x265":
+		for _, enc := range list {
+			if !enc.Hardware {
+				return enc
+			}
+		}
 	}
-	if e.preferred != nil {
-		return e.preferred
+	if pref := e.preferred[codec]; pref != nil {
+		return pref
 	}
-	return &Encoder{Name: "libx264", Display: "x264", Hardware: false, Args: x264Args}
+	return nil
 }
 
 // ResolveMethod 返回采集方式：优先 ddagrab（Desktop Duplication，性能与延迟更好）。
@@ -295,9 +394,12 @@ func (e *EncoderSet) ResolveMethod(preference string) string {
 func (e *EncoderSet) AvailableEncoders() []map[string]any {
 	e.mu.RLock()
 	defer e.mu.RUnlock()
-	out := make([]map[string]any, 0, len(e.returns))
-	for _, enc := range e.returns {
-		out = append(out, map[string]any{"name": enc.Name, "display": enc.Display, "hardware": enc.Hardware})
+	out := make([]map[string]any, 0, len(e.all))
+	for _, enc := range e.all {
+		out = append(out, map[string]any{
+			"name": enc.Name, "display": enc.Display, "hardware": enc.Hardware,
+			"codec": enc.Codec, "payloadType": enc.PayloadType,
+		})
 	}
 	return out
 }
@@ -348,5 +450,3 @@ func lastLines(s string, n int) string {
 	}
 	return strings.Join(lines, " | ")
 }
-
-var errNoFFmpeg = errors.New("ffmpeg unavailable")

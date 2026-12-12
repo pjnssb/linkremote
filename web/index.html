@@ -85,6 +85,13 @@
         <div class="lm-field"><label>帧率上限</label><select class="lm-input" id="set-fps"><option>30</option><option selected>60</option><option>90</option><option>120</option><option>144</option></select></div>
         <div class="lm-field"><label>缩放</label><select class="lm-input" id="set-scale"><option value="100" selected>100%</option><option value="75">75%</option><option value="50">50%</option></select></div>
       </div>
+      <div class="lm-field"><label>视频编码</label>
+        <div class="lm-selector" data-setting="codec">
+          <div class="lm-chip active" data-value="auto">自动（优先 H.265）</div>
+          <div class="lm-chip" data-value="h264">仅 H.264（兼容最好）</div>
+          <div class="lm-chip" data-value="h265">优先 H.265</div>
+        </div>
+      </div>
       <div class="lm-field"><label>视频编码器（被控端探测）</label><select class="lm-input" id="set-encoder"><option value="auto" selected>自动（优先硬件）</option><option value="h264_nvenc">NVIDIA NVENC</option><option value="h264_amf">AMD AMF</option><option value="h264_qsv">Intel QSV</option><option value="libx264">x264 软件编码</option></select></div>
       <button class="lm-btn primary" id="save-settings">保存设置</button>
     </section>

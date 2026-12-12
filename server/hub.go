@@ -364,7 +364,7 @@ func (s *Server) handleJoin(cc *controllerConn, join protocol.Join) {
 		timeout = 30 * time.Second
 	}
 	req := &pendingJoin{
-		RequestID: requestID, DeviceID: deviceID, Mode: join.Mode,
+		RequestID: requestID, DeviceID: deviceID, Mode: join.Mode, Codecs: join.Codecs,
 		ControllerName: join.ClientName, ControllerPlatform: join.Platform,
 		Host: h, Controller: cc, ExpiresAt: time.Now().Add(timeout),
 	}
@@ -377,7 +377,7 @@ func (s *Server) handleJoin(cc *controllerConn, join protocol.Join) {
 	_ = h.client.sendEnvelope(protocol.MustEnvelope(protocol.MsgJoinRequest, protocol.JoinRequest{
 		RequestID: requestID, DeviceID: deviceID,
 		ControllerName: join.ClientName, ControllerPlatform: join.Platform,
-		Mode: join.Mode, ExpiresAt: req.ExpiresAt.UnixMilli(),
+		Mode: join.Mode, Codecs: join.Codecs, ExpiresAt: req.ExpiresAt.UnixMilli(),
 	}))
 	time.AfterFunc(timeout, func() {
 		if p := s.reg.dropPending(requestID); p != nil && p.Controller != nil {
@@ -414,7 +414,7 @@ func (s *Server) handleJoinDecision(h *hostConn, decision protocol.JoinDecision)
 	}))
 	_ = h.client.sendEnvelope(protocol.MustEnvelope(protocol.MsgSessionStart, protocol.SessionStart{
 		SessionID: sessionID, ControllerName: p.ControllerName, ControllerPlatform: p.ControllerPlatform,
-		Mode: p.Mode, ICEServers: ice, PreferredStun: s.preferredStun(),
+		Mode: p.Mode, Codecs: p.Codecs, ICEServers: ice, PreferredStun: s.preferredStun(),
 	}))
 	s.log.Info("session started", "session", sessionID, "device", h.register.DeviceID, "controller", p.ControllerName)
 	s.broadcastDevices()

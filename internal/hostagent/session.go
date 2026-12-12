@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -36,33 +37,42 @@ type HostSession struct {
 	clipboard *ClipboardWatcher
 	files     *FileTransfer
 
-	mu           sync.Mutex
-	settings     protocol.SettingsPayload
-	adaptive     quality.AdaptiveState
-	lastClient   protocol.ClientStatsPayload
-	lastClientAt time.Time
-	path         string
-	remoteSet    bool
-	started      bool
-	closed       chan struct{}
-	closeOnce    sync.Once
-	log          *slog.Logger
-	startedAt    time.Time
-	bytesSent    int64
-	lastStatAt   time.Time
-	lastBytes    int64
-	keyframeAt   time.Time
-	statsStop    chan struct{}
-	clipStop     chan struct{}
+	mu            sync.Mutex
+	settings      protocol.SettingsPayload
+	adaptive      quality.AdaptiveState
+	lastClient    protocol.ClientStatsPayload
+	lastClientAt  time.Time
+	path          string
+	codec         string
+	payloadType   uint8
+	videoSender   *webrtc.RTPSender
+	codecFellBack bool
+	remoteSet     bool
+	started       bool
+	closed        chan struct{}
+	closeOnce     sync.Once
+	log           *slog.Logger
+	startedAt     time.Time
+	bytesSent     int64
+	lastStatAt    time.Time
+	lastBytes     int64
+	keyframeAt    time.Time
+	statsStop     chan struct{}
+	clipStop      chan struct{}
 }
 
 // NewHostSession 构造会话对象（尚未建立 WebRTC）。
-func NewHostSession(agent *Agent, id, controllerName string, ice []protocol.ICEServer, send func(protocol.Signal)) *HostSession {
+func NewHostSession(agent *Agent, id, controllerName string, ice []protocol.ICEServer, codec string, send func(protocol.Signal)) *HostSession {
+	if codec != "h265" {
+		codec = "h264"
+	}
 	return &HostSession{
 		ID:             id,
 		agent:          agent,
 		controllerName: controllerName,
 		ice:            ice,
+		codec:          codec,
+		payloadType:    payloadTypeFor(codec),
 		send:           send,
 		closed:         make(chan struct{}),
 		statsStop:      make(chan struct{}),
@@ -74,14 +84,57 @@ func NewHostSession(agent *Agent, id, controllerName string, ice []protocol.ICES
 }
 
 // Start 建立 PeerConnection、添加轨道与 DataChannel，并开始采集编码、发送 offer。
+// Start 建立 PeerConnection、添加轨道与 DataChannel，并开始采集编码、发送 offer。
 func (s *HostSession) Start() error {
-	pc, err := newPeerConnection(s.ice)
+	if s.settings.Profile == "" {
+		s.settings = s.defaultSettings()
+	}
+	if err := s.reconnectPeer(s.codec); err != nil {
+		return err
+	}
+	cs := s.captureSettings(s.settings)
+	s.capture = NewCapturePipeline(s.agent, s.videoTrack, cs)
+	go func() {
+		if err := s.capture.Start(); err != nil {
+			s.log.Error("采集编码启动失败", "error", err)
+			s.sendControl(protocol.DCNotify, protocol.NotifyPayload{Level: "error", Message: "被控端采集失败：" + err.Error()})
+		}
+	}()
+	if s.audioTrack != nil && s.settings.Audio {
+		s.audioPipe = NewAudioPipeline(s.agent, s.audioTrack)
+		go func() { _ = s.audioPipe.Start() }()
+	}
+	s.inputCtl = NewInputController()
+	s.refreshInputMonitor()
+	s.clipboard = newClipboardWatcher(s.agent, func(text string) {
+		s.sendControl(protocol.DCClipboard, protocol.ClipboardPayload{Text: text, TS: time.Now().UnixMilli()})
+	})
+	s.clipboard.Start(s.clipStop)
+	s.files = newFileTransfer(s)
+	s.mu.Lock()
+	s.started = true
+	s.mu.Unlock()
+	go s.statsLoop()
+	go s.clipboardLoop()
+	return nil
+}
+
+// reconnectPeer 建立/重建 PeerConnection、轨道与 DataChannel，并发送 offer。
+// H.265→H.264 回退时会先通知控制端 restart，再重建 PC（两端同时重建，避免 SDP 编解码不匹配）。
+func (s *HostSession) reconnectPeer(codec string) error {
+	if codec != "h265" {
+		codec = "h264"
+	}
+	if s.pc != nil {
+		_ = s.pc.Close()
+		s.pc = nil
+	}
+	pc, err := newPeerConnection(s.ice, codec)
 	if err != nil {
 		return err
 	}
 	s.pc = pc
-
-	videoTrack, err := createVideoTrack()
+	videoTrack, err := createVideoTrack(codec)
 	if err != nil {
 		_ = pc.Close()
 		return err
@@ -92,7 +145,7 @@ func (s *HostSession) Start() error {
 		_ = pc.Close()
 		return err
 	}
-	// 读取 RTCP 以处理接收端反馈（PLI / NACK 由 Pion 内部处理，这里仅读取避免阻塞）。
+	s.videoSender = sender
 	go func() {
 		buf := make([]byte, 1500)
 		for {
@@ -101,14 +154,13 @@ func (s *HostSession) Start() error {
 			}
 		}
 	}()
-
+	s.audioTrack = nil
 	if s.agent.Caps().Audio {
 		if track, aerr := createAudioTrack(); aerr == nil {
 			s.audioTrack = track
 			_, _ = pc.AddTrack(track)
 		}
 	}
-
 	zero := uint16(0)
 	ctrl, err := pc.CreateDataChannel(protocol.DCControl, &webrtc.DataChannelInit{Ordered: boolPtr(true)})
 	if err != nil {
@@ -127,7 +179,6 @@ func (s *HostSession) Start() error {
 	}
 	s.ctrl, s.input, s.file = ctrl, input, fileDC
 	s.bindChannels()
-
 	pc.OnICECandidate(func(c *webrtc.ICECandidate) {
 		if c == nil {
 			return
@@ -139,24 +190,18 @@ func (s *HostSession) Start() error {
 		s.send(protocol.Signal{SessionID: s.ID, Kind: "candidate", Candidate: cand})
 	})
 	pc.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
-		s.log.Info("connection state", "state", state.String())
+		s.log.Info("connection state", "state", state.String(), "codec", codec)
 		switch state {
 		case webrtc.PeerConnectionStateConnected:
 			s.mu.Lock()
 			s.path = pathFromPeer(s.pc)
 			s.mu.Unlock()
-			s.agent.broadcast("session", map[string]any{
-				"sessionId": s.ID, "state": "connected", "path": s.path,
-			})
-		case webrtc.PeerConnectionStateFailed, webrtc.PeerConnectionStateClosed:
-			if state == webrtc.PeerConnectionStateFailed {
-				s.Close("连接失败")
-			}
+			s.agent.broadcast("session", map[string]any{"sessionId": s.ID, "state": "connected", "path": s.path, "codec": codec})
+		case webrtc.PeerConnectionStateFailed:
+			s.Close("连接失败")
+		case webrtc.PeerConnectionStateClosed:
 		}
 	})
-
-	// 以配置默认值计算初始采集参数。
-	s.settings = s.defaultSettings()
 	offer, err := pc.CreateOffer(nil)
 	if err != nil {
 		_ = pc.Close()
@@ -166,37 +211,13 @@ func (s *HostSession) Start() error {
 		_ = pc.Close()
 		return err
 	}
-	s.send(protocol.Signal{SessionID: s.ID, Kind: "offer", SDP: offer.SDP})
-	s.log.Info("offer sent", "iceServers", len(s.ice))
-
-	cs := s.captureSettings(s.settings)
-	s.capture = NewCapturePipeline(s.agent, s.videoTrack, cs)
-	go func() {
-		if err := s.capture.Start(); err != nil {
-			s.log.Error("采集编码启动失败", "error", err)
-			s.sendControl(protocol.DCNotify, protocol.NotifyPayload{Level: "error", Message: "被控端采集失败：" + err.Error()})
-		}
-	}()
-
-	if s.audioTrack != nil && s.settings.Audio {
-		s.audioPipe = NewAudioPipeline(s.agent, s.audioTrack)
-		go func() { _ = s.audioPipe.Start() }()
-	}
-
-	s.inputCtl = NewInputController()
-	s.refreshInputMonitor()
-	s.clipboard = newClipboardWatcher(s.agent, func(text string) {
-		s.sendControl(protocol.DCClipboard, protocol.ClipboardPayload{Text: text, TS: time.Now().UnixMilli()})
-	})
-	s.clipboard.Start(s.clipStop)
-	s.files = newFileTransfer(s)
-
 	s.mu.Lock()
-	s.started = true
+	s.codec = codec
+	s.payloadType = payloadTypeFor(codec)
+	s.remoteSet = false
 	s.mu.Unlock()
-
-	go s.statsLoop()
-	go s.clipboardLoop()
+	s.send(protocol.Signal{SessionID: s.ID, Kind: "offer", SDP: offer.SDP})
+	s.log.Info("offer sent", "codec", codec, "iceServers", len(s.ice))
 	return nil
 }
 
@@ -266,6 +287,8 @@ func (s *HostSession) captureSettings(p protocol.SettingsPayload) CaptureSetting
 		Height:         h,
 		BitrateKbps:    p.BitrateKbps,
 		Encoder:        cfg.Capture.Encoder,
+		Codec:          s.codecOrH264(),
+		PayloadType:    payloadTypeFor(s.codecOrH264()),
 		Method:         cfg.Capture.Method,
 		Cursor:         p.Cursor,
 		LowLatency:     cfg.Capture.LowLatency,
@@ -301,6 +324,14 @@ func (s *HostSession) HandleSignal(sig protocol.Signal) {
 		}
 		if err := s.pc.SetRemoteDescription(webrtc.SessionDescription{Type: webrtc.SDPTypeAnswer, SDP: sig.SDP}); err != nil {
 			s.log.Warn("设置远端描述失败", "error", err)
+			if s.codecOrH264() == "h265" {
+				s.fallbackToH264("answer rejected H.265")
+			}
+			return
+		}
+		if s.codecOrH264() == "h265" && !answerHasPayload(sig.SDP, s.payloadType) {
+			s.log.Warn("控制端未选择 H.265，回退 H.264", "payloadType", s.payloadType)
+			s.fallbackToH264("answer has no H.265 payload")
 			return
 		}
 		s.mu.Lock()
@@ -323,6 +354,9 @@ func (s *HostSession) HandleSignal(sig protocol.Signal) {
 			s.log.Debug("添加 ICE 候选失败", "error", err)
 		}
 	case "candidate.remove":
+	case "restart":
+		// 控制端主动要求回退 H.264（例如 H.265 SDP 协商失败）。
+		s.fallbackToH264("client requested restart")
 	case "renegotiate":
 		offer, err := s.pc.CreateOffer(nil)
 		if err == nil {
@@ -332,6 +366,58 @@ func (s *HostSession) HandleSignal(sig protocol.Signal) {
 	case "bye":
 		s.Close("控制端已断开")
 	}
+}
+
+// codecOrH264 返回当前编码（h264/h265）。
+func (s *HostSession) codecOrH264() string {
+	if s.codec == "h265" {
+		return "h265"
+	}
+	return "h264"
+}
+
+// answerHasPayload 检查 SDP answer 是否选择了指定 payload type 的 H.265。
+func answerHasPayload(sdp string, pt uint8) bool {
+	needle := fmt.Sprintf("a=rtpmap:%d h265/", pt)
+	return strings.Contains(strings.ToLower(sdp), strings.ToLower(needle))
+}
+
+// fallbackToH264 在控制端无法解码 H.265 时，通知控制端重建连接，并改用 H.264 重新协商。
+func (s *HostSession) fallbackToH264(reason string) {
+	s.mu.Lock()
+	if s.codecFellBack || s.codecOrH264() == "h264" {
+		s.mu.Unlock()
+		return
+	}
+	s.codecFellBack = true
+	settings := s.settings
+	s.mu.Unlock()
+	s.log.Info("H.265 不可用，回退 H.264", "reason", reason)
+	if s.capture != nil {
+		s.capture.Stop()
+	}
+	s.send(protocol.Signal{SessionID: s.ID, Kind: "restart", Reason: "codec_fallback"})
+	if err := s.reconnectPeer("h264"); err != nil {
+		s.log.Error("回退 H.264 失败", "error", err)
+		s.Close("codec fallback failed")
+		return
+	}
+	cs := s.captureSettings(settings)
+	s.capture = NewCapturePipeline(s.agent, s.videoTrack, cs)
+	go func() {
+		if err := s.capture.Start(); err != nil {
+			s.log.Error("H.264 采集启动失败", "error", err)
+		}
+	}()
+	if s.audioPipe != nil {
+		s.audioPipe.Stop()
+		s.audioPipe = nil
+	}
+	if s.audioTrack != nil && settings.Audio {
+		s.audioPipe = NewAudioPipeline(s.agent, s.audioTrack)
+		go func() { _ = s.audioPipe.Start() }()
+	}
+	s.sendControl(protocol.DCNotify, protocol.NotifyPayload{Level: "warn", Code: "codec_fallback", Message: "控制端不支持 H.265，已自动切换为 H.264"})
 }
 
 // applySettings 应用控制端下发的画质/帧率/显示器设置。
@@ -420,7 +506,7 @@ func (s *HostSession) sendHello() {
 	s.sendControl(protocol.DCHello, protocol.HelloPayload{
 		DeviceID: s.agent.DeviceID(), Name: s.agent.HostName(), OS: "Windows",
 		Version: "1.0.0", Monitors: mons, Caps: caps,
-		Encoder: s.currentEncoder(), Resolution: fmt.Sprintf("%dx%d", 0, 0),
+		Encoder: s.currentEncoder(), Codec: s.codecOrH264(), Resolution: fmt.Sprintf("%dx%d", 0, 0),
 		FPS: settings.FPS, BitrateKbps: settings.BitrateKbps, Audio: settings.Audio,
 	})
 }
@@ -610,13 +696,13 @@ func (s *HostSession) pushStats() {
 	s.lastBytes = cs.Bytes
 	payload := map[string]any{
 		"path": path, "fps": cs.FPS, "bitrateKbps": kbps,
-		"encoder": cs.Encoder, "width": cs.Width, "height": cs.Height,
+		"encoder": cs.Encoder, "codec": cs.Codec, "width": cs.Width, "height": cs.Height,
 		"frames": cs.Frames, "encodeMs": cs.EncodeMs,
 	}
 	s.sendControl(protocol.DCStats, payload)
 	if s.agent.sig != nil {
 		s.agent.sig.sendHostStats(protocol.HostStats{
-			SessionID: s.ID, Path: path, Encoder: cs.Encoder,
+			SessionID: s.ID, Path: path, Encoder: cs.Encoder, Codec: cs.Codec,
 			Width: cs.Width, Height: cs.Height, FPS: cs.FPS, BitrateKbps: kbps,
 			UpdatedAt: now.UnixMilli(),
 		})
@@ -688,7 +774,7 @@ func (s *HostSession) Summary(id string) map[string]any {
 	return map[string]any{
 		"sessionId": id, "controller": s.controllerName, "path": s.path,
 		"startedAt": s.startedAt.UnixMilli(), "width": cs.Width, "height": cs.Height,
-		"fps": cs.FPS, "encoder": cs.Encoder, "bitrateKbps": cs.BitrateKbps,
+		"fps": cs.FPS, "encoder": cs.Encoder, "codec": cs.Codec, "bitrateKbps": cs.BitrateKbps,
 	}
 }
 

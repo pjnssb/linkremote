@@ -123,6 +123,7 @@
     setSwitch("host-set-clipboard", !cfg.device || cfg.device.allowClipboard !== false);
     setSwitch("host-set-files", !cfg.device || cfg.device.allowFileTransfer !== false);
     $("#host-set-server").value = cfg.serverUrl || "";
+    if ($("#host-set-codec")) $("#host-set-codec").value = (cfg.capture && cfg.capture.codec) || "auto";
     $("#host-set-stun").value = ((cfg.ice && cfg.ice.stunServers) || []).join("\n");
   }
 
@@ -145,7 +146,10 @@
   }
 
   function saveBasic() {
+    var info = state.info || {};
+    var cfg = info.config || {};
     var patch = {
+      capture: Object.assign({}, cfg.capture || {}, { codec: $("#host-set-codec") ? $("#host-set-codec").value : "auto" }),
       confirmMode: $("#host-set-confirm").value,
       allowLan: isSwitch("host-set-lan"),
       allowIpv6: isSwitch("host-set-ipv6"),

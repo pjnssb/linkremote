@@ -31,6 +31,17 @@ v 必须等于 protocol.Version（当前 1），否则服务器关闭连接。�
 密码只上传 passwordHash = SHA-256(deviceId + ":" + password)，服务器不保存明文。
 服务器对 join 做设备在线、密码哈希、连接确认超时（默认 30s）三重校验。
 
+## 编码协商（H.264 / H.265）
+
+`join` / `direct.auth` 可携带：
+
+    "codecs": ["h265", "h264"]   // 控制端支持/偏好的视频编码，可省略（默认 h264）
+
+服务器把 `codecs` 经 `join.request` 转发给被控端，并在 `session.start` 中原样带回；
+被控端据此选择一个编码并只注册该编码的 SDP（H.265 使用 payload type 97，H.264 使用 96）。
+若控制端 answer 未选择 H.265，被控端发送 `signal kind=restart`，控制端重建 PeerConnection 后
+被控端再发新的 `offer`（回退 H.264），会话保持不中断。
+
 ## WebRTC 信令
 
     { "type": "signal", "data": {

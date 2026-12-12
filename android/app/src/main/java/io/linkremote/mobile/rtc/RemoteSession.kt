@@ -166,10 +166,6 @@ class RemoteSession(
 
     fun handleSignal(msg: JSONObject) {
         val kind = msg.optString("kind", "")
-        if (!remoteSet) {
-            pendingSignals.add(msg)
-            return
-        }
         when (kind) {
             "offer" -> handleOffer(msg.optString("sdp", ""))
             "candidate" -> {
@@ -177,7 +173,42 @@ class RemoteSession(
                 addRemoteCandidate(c)
             }
             "bye" -> close("被控端已断开")
+            "restart" -> restartPeer()
         }
+    }
+
+    /** 被控端从 H.265 回退 H.264 时重建 PeerConnection。 */
+    /** H.265 协商失败时请求被控端回退 H.264，并重建本地 PeerConnection。 */
+    private fun requestCodecFallback(reason: String) {
+        if (codecFellBack) {
+            callback.onClosed(reason)
+            return
+        }
+        codecFellBack = true
+        callback.onState("H.265 协商失败，正在回退 H.264…")
+        signaling.send("signal", Proto.signal(info.sessionId, "restart"))
+        restartPeer()
+    }
+
+    private fun restartPeer() {
+        try {
+            ctrl?.close()
+            input?.close()
+            file?.close()
+            pc?.close()
+        } catch (_: Exception) {
+        }
+        ctrl = null
+        input = null
+        file = null
+        pc = null
+        remoteSet = false
+        pendingCandidates.clear()
+        pendingSignals.clear()
+        connectedDone = false
+        stopTimers()
+        callback.onState("编码回退，重新协商…")
+        start()
     }
 
     private fun handleOffer(sdp: String) {
@@ -190,8 +221,8 @@ class RemoteSession(
                 flushPendingCandidates()
                 createAnswer()
             }
-            override fun onCreateFailure(p0: String?) { callback.onClosed("SDP 失败: " + p0) }
-            override fun onSetFailure(p0: String?) { callback.onClosed("SDP 失败: " + p0) }
+            override fun onCreateFailure(p0: String?) { requestCodecFallback("SDP 失败: " + p0) }
+            override fun onSetFailure(p0: String?) { requestCodecFallback("SDP 失败: " + p0) }
         }, SessionDescription(SessionDescription.Type.OFFER, sdp))
     }
 
@@ -314,6 +345,14 @@ class RemoteSession(
 
     private fun attachTrack(track: MediaStreamTrack?) {
         if (track is VideoTrack) {
+            val oldTrack = videoTrack
+            if (oldTrack != null && oldTrack !== track) {
+                try {
+                    renderer?.let { oldTrack.removeSink(it) }
+                    videoSink?.let { oldTrack.removeSink(it) }
+                } catch (_: Exception) {
+                }
+            }
             if (videoSink == null) {
                 videoSink = VideoSink { frame: VideoFrame ->
                     videoWidth = frame.buffer.width
@@ -341,6 +380,7 @@ class RemoteSession(
     }
 
     private var connectedDone = false
+    private var codecFellBack = false
 
     /* ---------------- DataChannel ---------------- */
 

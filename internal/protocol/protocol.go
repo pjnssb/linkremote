@@ -285,22 +285,24 @@ type HostRegistered struct {
 
 // Join 控制端请求连接。
 type Join struct {
-	DeviceID   string `json:"deviceId"`
-	Password   string `json:"password"`
-	ClientName string `json:"clientName"`
-	Platform   string `json:"platform"`
-	Mode       string `json:"mode,omitempty"` // control | assist | share
-	RequestID  string `json:"requestId,omitempty"`
+	DeviceID   string   `json:"deviceId"`
+	Password   string   `json:"password"`
+	ClientName string   `json:"clientName"`
+	Platform   string   `json:"platform"`
+	Mode       string   `json:"mode,omitempty"` // control | assist | share
+	RequestID  string   `json:"requestId,omitempty"`
+	Codecs     []string `json:"codecs,omitempty"` // 控制端支持/偏好的视频编码：h265,h264
 }
 
 // JoinRequest 服务器转发给被控端的连接请求（可被拒绝/超时）。
 type JoinRequest struct {
-	RequestID          string `json:"requestId"`
-	DeviceID           string `json:"deviceId"`
-	ControllerName     string `json:"controllerName"`
-	ControllerPlatform string `json:"controllerPlatform"`
-	Mode               string `json:"mode,omitempty"`
-	ExpiresAt          int64  `json:"expiresAt,omitempty"`
+	RequestID          string   `json:"requestId"`
+	DeviceID           string   `json:"deviceId"`
+	ControllerName     string   `json:"controllerName"`
+	ControllerPlatform string   `json:"controllerPlatform"`
+	Mode               string   `json:"mode,omitempty"`
+	Codecs             []string `json:"codecs,omitempty"`
+	ExpiresAt          int64    `json:"expiresAt,omitempty"`
 }
 
 // JoinDecision 被控端决定。
@@ -339,6 +341,7 @@ type SessionStart struct {
 	ControllerName     string      `json:"controllerName"`
 	ControllerPlatform string      `json:"controllerPlatform"`
 	Mode               string      `json:"mode,omitempty"`
+	Codecs             []string    `json:"codecs,omitempty"`
 	ICEServers         []ICEServer `json:"iceServers,omitempty"`
 	PreferredStun      string      `json:"preferredStun,omitempty"`
 }
@@ -379,6 +382,7 @@ type HostStats struct {
 	SessionID   string  `json:"sessionId"`
 	Path        string  `json:"path,omitempty"` // direct / p2p / relay
 	Encoder     string  `json:"encoder,omitempty"`
+	Codec       string  `json:"codec,omitempty"`
 	Width       int     `json:"width,omitempty"`
 	Height      int     `json:"height,omitempty"`
 	FPS         float64 `json:"fps,omitempty"`
@@ -393,11 +397,12 @@ type HostStats struct {
 
 // DirectAuth 直连模式下控制端发起的密码认证。
 type DirectAuth struct {
-	Password   string `json:"password"`
-	ClientName string `json:"clientName,omitempty"`
-	Platform   string `json:"platform,omitempty"`
-	RequestID  string `json:"requestId,omitempty"`
-	Mode       string `json:"mode,omitempty"`
+	Password   string   `json:"password"`
+	ClientName string   `json:"clientName,omitempty"`
+	Platform   string   `json:"platform,omitempty"`
+	RequestID  string   `json:"requestId,omitempty"`
+	Mode       string   `json:"mode,omitempty"`
+	Codecs     []string `json:"codecs,omitempty"`
 }
 
 // DirectAuthResult 直连认证结果；通过后直接开始 WebRTC 协商。

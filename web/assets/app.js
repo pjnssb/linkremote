@@ -24,7 +24,8 @@
   function defaultSettings() {
     return {
       serverUrl: "", accessKey: "",
-      transport: "auto", quality: "balanced", fps: 60, scale: 100, encoder: "auto",
+      transport: "auto", quality: "balanced", fps: 60, scale: 100, encoder: "auto", codec: "auto",
+      // codec: auto（优先 H.265）/ h264 / h265
       stunAuto: true, stunList: "", turnList: "",
       confirm: true, clipboard: true, files: true, audio: false,
       clientName: "浏览器控制端",
@@ -160,6 +161,7 @@
     const online = dev.online !== false;
     const tags = [];
     if (dev.caps && dev.caps.hardwareCodec && dev.caps.hardwareCodec !== "none") tags.push("硬件编码");
+    if (dev.caps && dev.caps.h265) tags.push("H.265");
     if (dev.caps && dev.caps.multiMonitor) tags.push("多屏");
     if (dev.network && dev.network.preferredStun) tags.push("STUN " + Math.round(dev.network.stunRttMs || 0) + "ms");
     const card = document.createElement("div");
@@ -280,7 +282,7 @@
       closeConnectModal();
       showSessionUI();
       try {
-        await session.connectDirect({ url, password, clientName: state.settings.clientName });
+        await session.connectDirect({ url, password, clientName: state.settings.clientName, codecs: detectVideoCodecs() });
       } catch (e) {
         sessionLoadingError("直连失败：" + e.message);
       }
@@ -298,6 +300,7 @@
       deviceId, password, requestId,
       clientName: state.settings.clientName || "浏览器控制端",
       platform: "web", mode: "control",
+      codecs: detectVideoCodecs(),
     });
     // 超时提示
     clearTimeout(state.joinTimeout);
@@ -348,6 +351,24 @@
       adaptive: true,
     };
     return s;
+  }
+
+  // 探测浏览器 WebRTC 是否具备 H.265(HEVC) 解码能力，并结合用户偏好给出 offer 的 codec 顺序。
+  function detectVideoCodecs() {
+    const supported = new Set();
+    try {
+      const caps = window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities ? RTCRtpReceiver.getCapabilities("video") : null;
+      (caps && caps.codecs ? caps.codecs : []).forEach((c) => {
+        const m = String(c.mimeType || "").toLowerCase();
+        if (m === "video/h264") supported.add("h264");
+        if (m === "video/h265" || m === "video/hevc") supported.add("h265");
+      });
+    } catch (_) {}
+    if (!supported.has("h264")) supported.add("h264");
+    const pref = state.settings.codec || "auto";
+    if (pref === "h265") return supported.has("h265") ? ["h265", "h264"] : ["h264"];
+    if (pref === "h264") return ["h264"];
+    return supported.has("h265") ? ["h265", "h264"] : ["h264"];
   }
 
   function profileBitrate(p) {

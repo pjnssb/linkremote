@@ -354,9 +354,36 @@ func (a *Agent) EndSession(id, reason string) {
 
 // ---------- 注册信息 ----------
 
+// chooseCodec 根据控制端声明、本机编码能力与配置决定本次会话视频编码。
+func (a *Agent) chooseCodec(clientCodecs []string) string {
+	pref := strings.ToLower(strings.TrimSpace(a.cfg.Capture.Codec))
+	wantH265 := false
+	for _, c := range clientCodecs {
+		switch strings.ToLower(strings.TrimSpace(c)) {
+		case "h265", "hevc", "video/h265":
+			wantH265 = true
+		}
+	}
+	hasH265 := a.encoders != nil && a.encoders.SupportsCodec("h265")
+	if pref == "h264" {
+		return "h264"
+	}
+	if pref == "h265" {
+		if hasH265 && wantH265 {
+			return "h265"
+		}
+		return "h264"
+	}
+	if hasH265 && wantH265 {
+		return "h265"
+	}
+	return "h264"
+}
+
 func (a *Agent) buildCaps() protocol.Capabilities {
 	c := protocol.Capabilities{
-		H264: true, Audio: a.cfg.Device.AllowAudio && a.cfg.Capture.Audio,
+		H264: true, H265: a.encoders != nil && a.encoders.SupportsCodec("h265"),
+		Audio:     a.cfg.Device.AllowAudio && a.cfg.Capture.Audio,
 		Clipboard: a.cfg.Device.AllowClipboard, FileTransfer: a.cfg.Device.AllowFileTransfer,
 		MultiMonitor: len(a.monitors) > 1, AccessMode: a.cfg.Device.ConfirmMode,
 		MaxWidth: a.cfg.Capture.MaxWidth, MaxHeight: a.cfg.Capture.MaxHeight, MaxFPS: a.cfg.Capture.FPS,
@@ -522,7 +549,7 @@ func (a *Agent) startServerSession(start protocol.SessionStart) {
 	if len(ice) == 0 {
 		ice = a.localICETunnels()
 	}
-	s := NewHostSession(a, start.SessionID, start.ControllerName, ice, func(sig protocol.Signal) {
+	s := NewHostSession(a, start.SessionID, start.ControllerName, ice, a.chooseCodec(start.Codecs), func(sig protocol.Signal) {
 		if a.sig != nil {
 			a.sig.sendSignal(sig)
 		}

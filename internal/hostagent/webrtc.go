@@ -25,14 +25,28 @@ func iceServers(list []protocol.ICEServer) []webrtc.ICEServer {
 	return out
 }
 
-// videoCodec 是本端唯一使用的 H.264 编解码参数。
-// 42e01f = Baseline 3.1，兼容性最好；packetization-mode=1 支持 FU-A 分片。
-func videoCodec() webrtc.RTPCodecCapability {
+// videoCodecFor 返回指定编码的 RTP 编解码参数。
+// H.264 payload type 96；H.265(HEVC) payload type 97（RFC 7798）。
+func videoCodecFor(codec string) webrtc.RTPCodecCapability {
+	if codec == "h265" {
+		return webrtc.RTPCodecCapability{
+			MimeType:    webrtc.MimeTypeH265,
+			ClockRate:   90000,
+			SDPFmtpLine: "profile-id=1",
+		}
+	}
 	return webrtc.RTPCodecCapability{
 		MimeType:    webrtc.MimeTypeH264,
 		ClockRate:   90000,
 		SDPFmtpLine: "profile-level-id=42e01f;packetization-mode=1",
 	}
+}
+
+func payloadTypeFor(codec string) uint8 {
+	if codec == "h265" {
+		return 97
+	}
+	return 96
 }
 
 func opusCodec() webrtc.RTPCodecCapability {
@@ -43,15 +57,17 @@ func opusCodec() webrtc.RTPCodecCapability {
 	}
 }
 
-// newPeerConnection 创建只发送音视频、接受 DataChannel 的 PeerConnection。
-// 本端为 offerer，控制端为 answerer。
-func newPeerConnection(ice []protocol.ICEServer) (*webrtc.PeerConnection, error) {
+// newPeerConnection 创建只发送所选编码视频、接受 DataChannel 的 PeerConnection。
+func newPeerConnection(ice []protocol.ICEServer, codec string) (*webrtc.PeerConnection, error) {
+	if codec != "h265" {
+		codec = "h264"
+	}
 	media := &webrtc.MediaEngine{}
 	if err := media.RegisterCodec(webrtc.RTPCodecParameters{
-		RTPCodecCapability: videoCodec(),
-		PayloadType:        96,
+		RTPCodecCapability: videoCodecFor(codec),
+		PayloadType:        webrtc.PayloadType(payloadTypeFor(codec)),
 	}, webrtc.RTPCodecTypeVideo); err != nil {
-		return nil, fmt.Errorf("register h264: %w", err)
+		return nil, fmt.Errorf("register %s: %w", codec, err)
 	}
 	if err := media.RegisterCodec(webrtc.RTPCodecParameters{
 		RTPCodecCapability: opusCodec(),
@@ -75,17 +91,15 @@ func newPeerConnection(ice []protocol.ICEServer) (*webrtc.PeerConnection, error)
 	return pc, nil
 }
 
-// createVideoTrack 创建静态 RTP 视频轨；capture 管线会把 ffmpeg 输出的 RTP 写入该轨。
-func createVideoTrack() (*webrtc.TrackLocalStaticRTP, error) {
-	return webrtc.NewTrackLocalStaticRTP(videoCodec(), "video", "linkremote")
+// createVideoTrack 创建与所选编码匹配的静态 RTP 视频轨。
+func createVideoTrack(codec string) (*webrtc.TrackLocalStaticRTP, error) {
+	return webrtc.NewTrackLocalStaticRTP(videoCodecFor(codec), "video", "linkremote")
 }
 
-// createAudioTrack 创建 Opus 音频轨（可选）。
 func createAudioTrack() (*webrtc.TrackLocalStaticRTP, error) {
 	return webrtc.NewTrackLocalStaticRTP(opusCodec(), "audio", "linkremote")
 }
 
-// dcInit 构造 DataChannel 初始化参数。
 func dcInit(ordered bool, maxRetransmits *uint16) *webrtc.DataChannelInit {
 	init := &webrtc.DataChannelInit{Ordered: &ordered}
 	if maxRetransmits != nil {
@@ -94,7 +108,6 @@ func dcInit(ordered bool, maxRetransmits *uint16) *webrtc.DataChannelInit {
 	return init
 }
 
-// toICECandidate 把 Pion 候选转换为协议候选。
 func toICECandidate(c webrtc.ICECandidate) *protocol.ICECandidate {
 	init := c.ToJSON()
 	if init.Candidate == "" {
@@ -116,7 +129,6 @@ func toICECandidate(c webrtc.ICECandidate) *protocol.ICECandidate {
 	return cand
 }
 
-// candidateInit 把协议候选转换为 Pion 初始化结构。
 func candidateInit(c *protocol.ICECandidate) (webrtc.ICECandidateInit, bool) {
 	if c == nil || c.Candidate == "" {
 		return webrtc.ICECandidateInit{}, false
@@ -156,10 +168,8 @@ func pathFromPeer(pc *webrtc.PeerConnection) string {
 	}
 }
 
-// gatherWait 返回 ICE 收集超时（仅用于诊断日志）。
 func gatherWait() time.Duration { return 5 * time.Second }
 
-// waitICEConnected 等待 ICE 连接可用（有超时），返回是否成功。
 func waitICEConnected(pc *webrtc.PeerConnection, timeout time.Duration) bool {
 	if pc == nil {
 		return false

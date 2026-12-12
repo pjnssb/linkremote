@@ -163,6 +163,7 @@ type CaptureConfig struct {
 	MinBitrateKbps   int    `json:"minBitrateKbps"`
 	MaxBitrateKbps   int    `json:"maxBitrateKbps"`
 	Encoder          string `json:"encoder"`
+	Codec            string `json:"codec"` // auto | h264 | h265（H.265 需要控制端支持解码）
 	Method           string `json:"method"`
 	Cursor           bool   `json:"cursor"`
 	Audio            bool   `json:"audio"`
@@ -376,6 +377,12 @@ func (h *Host) Validate() error {
 		return fmt.Errorf("device.confirmMode must be ask/auto/deny, got %q", h.Device.ConfirmMode)
 	}
 	c := &h.Capture
+	switch strings.ToLower(strings.TrimSpace(c.Codec)) {
+	case "h264", "h265":
+		c.Codec = strings.ToLower(strings.TrimSpace(c.Codec))
+	default:
+		c.Codec = "auto"
+	}
 	if c.FPS <= 0 {
 		c.FPS = 60
 	}

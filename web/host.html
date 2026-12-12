@@ -86,6 +86,7 @@
       <div class="lm-toggle"><div><div class="t">允许公网 IPv6 直连</div><div class="d">有公网 IPv6 时不用服务器</div></div><div class="lm-switch on" id="host-set-ipv6"></div></div>
       <div class="lm-toggle"><div><div class="t">允许剪贴板同步</div><div class="d">文本剪贴板</div></div><div class="lm-switch on" id="host-set-clipboard"></div></div>
       <div class="lm-toggle"><div><div class="t">允许文件传输</div><div class="d">接收控制端发送的文件</div></div><div class="lm-switch on" id="host-set-files"></div></div>
+      <div class="lm-field"><label>视频编码</label><select class="lm-input" id="host-set-codec"><option value="auto">自动（控制端支持时优先 H.265）</option><option value="h264">仅 H.264（兼容最好）</option><option value="h265">优先 H.265（失败自动回退）</option></select></div>
       <button class="lm-btn primary" id="host-save-settings">保存</button>
     </section>
     <section class="lm-panel">

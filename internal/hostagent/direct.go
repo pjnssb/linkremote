@@ -109,7 +109,7 @@ func (a *Agent) handleDirectWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hs := NewHostSession(a, sessionID, authReq.ClientName, ice, func(sig protocol.Signal) {
+	hs := NewHostSession(a, sessionID, authReq.ClientName, ice, a.chooseCodec(authReq.Codecs), func(sig protocol.Signal) {
 		env, err := protocol.NewEnvelope(protocol.MsgSignal, sig)
 		if err != nil {
 			return

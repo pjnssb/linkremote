@@ -37,6 +37,7 @@ fun SettingsScreen(controller: AppController, onBack: () -> Unit) {
     var stunList by remember { mutableStateOf(prefs.stunList) }
     var quality by remember { mutableStateOf(prefs.quality) }
     var fps by remember { mutableStateOf(prefs.fps) }
+    var codecPref by remember { mutableStateOf(prefs.codecPref) }
     var savedTip by remember { mutableStateOf("") }
 
     Column(
@@ -93,6 +94,22 @@ fun SettingsScreen(controller: AppController, onBack: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                Text("视频编码（H.265 需要设备/内核支持，失败会自动回退）", color = LinkMuted, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("h264" to "H.264（兼容最好）", "h265" to "尝试 H.265").forEach { (id, label) ->
+                        Text(
+                            label,
+                            color = if (codecPref == id) LinkText else LinkMuted,
+                            fontSize = 12.sp,
+                            modifier = Modifier
+                                .background(if (codecPref == id) LinkAccent.copy(alpha = 0.3f) else LinkPanel2, RoundedCornerShape(9.dp))
+                                .clickable { codecPref = id }
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text("帧率上限", color = LinkMuted, fontSize = 12.sp)
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -136,6 +153,7 @@ fun SettingsScreen(controller: AppController, onBack: () -> Unit) {
             prefs.stunList = stunList.trim()
             prefs.quality = quality
             prefs.fps = fps
+            prefs.codecPref = codecPref
             controller.connectServer()
             savedTip = "已保存"
         }
