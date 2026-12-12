@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, shell, nativeTheme, nativeImage } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const dgram = require("node:dgram");
 
 let mainWindow = null;
@@ -45,6 +45,21 @@ function bundledFFmpegPath() {
   return "";
 }
 
+let hostRestarts = 0;
+
+function ensureHostConfig(bin, env) {
+  if (fs.existsSync(agentConfigPath)) return true;
+  try {
+    const r = spawnSync(bin, ["-gen", "-config", agentConfigPath], { env, encoding: "utf8", timeout: 20000 });
+    if (r.status === 0 && fs.existsSync(agentConfigPath)) return true;
+    mainWindow?.webContents.send("agent-log", "生成被控端配置失败：" + (r.stderr || r.stdout || r.error || ""));
+    return false;
+  } catch (e) {
+    mainWindow?.webContents.send("agent-log", "生成被控端配置异常：" + String(e));
+    return false;
+  }
+}
+
 function startHostAgent() {
   const bin = hostBinaryPath();
   if (!bin) {
@@ -53,13 +68,26 @@ function startHostAgent() {
   }
   agentConfigPath = path.join(app.getPath("userData"), "host.json");
   const env = Object.assign({}, process.env, { LINKREMOTE_HOST_CONFIG: agentConfigPath });
+  if (!ensureHostConfig(bin, env)) {
+    mainWindow?.webContents.send("agent-log", "被控端配置缺失，Agent 未启动。");
+    return;
+  }
   const args = ["-config", agentConfigPath];
   const bundledFFmpeg = bundledFFmpegPath();
   if (bundledFFmpeg) args.push("-ffmpeg", bundledFFmpeg);
   agentProcess = spawn(bin, args, { env, stdio: ["ignore", "pipe", "pipe"] });
   agentProcess.stdout.on("data", (d) => mainWindow?.webContents.send("agent-log", String(d).trim()));
   agentProcess.stderr.on("data", (d) => mainWindow?.webContents.send("agent-log", String(d).trim()));
-  agentProcess.on("exit", (code) => { mainWindow?.webContents.send("agent-log", "被控端 Agent 退出，code=" + code); agentProcess = null; });
+  agentProcess.on("exit", (code) => {
+    mainWindow?.webContents.send("agent-log", "被控端 Agent 退出，code=" + code);
+    agentProcess = null;
+    if (!quitting && hostRestarts < 5) {
+      hostRestarts += 1;
+      setTimeout(() => {
+        if (!agentProcess && !quitting) startHostAgent();
+      }, 3000);
+    }
+  });
 }
 
 function stopHostAgent() {

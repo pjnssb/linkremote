@@ -8,7 +8,7 @@ const (
 	// NameCN 中文名。
 	NameCN = "互连远程"
 	// Version 语义化版本号。
-	Version = "1.0.4"
+	Version = "1.0.5"
 	// ProtocolVersion 与 protocol.Version 保持一致，用于握手兼容性检查。
 	ProtocolVersion = 1
 )

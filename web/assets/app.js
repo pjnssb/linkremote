@@ -699,7 +699,7 @@
     return false;
   }
   async function initVersionLabel() {
-    let version = "1.0.4";
+    let version = "1.0.5";
     try {
       if (window.linkremoteDesktop && window.linkremoteDesktop.getVersion) {
         const info = await window.linkremoteDesktop.getVersion();
@@ -716,7 +716,7 @@
   async function checkUpdate() {
     const status = $("#update-status");
     const openBtn = $("#open-update");
-    const current = state.appVersion || "1.0.4";
+    const current = state.appVersion || "1.0.5";
     if (status) status.textContent = "正在检查更新…";
     if (openBtn) openBtn.classList.add("hidden");
     let release = null;
@@ -915,17 +915,32 @@
   }
 
   async function loadDesktopHostInfo() {
-    try {
-      const info = await hostRequest("/api/host/info");
-      if (!info) return;
-      state.hostInfo = info;
-      $("#own-device-id").textContent = info.deviceId || "—";
-      $("#own-password").textContent = info.password || "—";
-      $("#own-direct-addr").textContent = (info.directUrls && info.directUrls[0]) || "—";
-      $("#own-note").textContent = "本机已验证码为准；直连地址可直接发给对方（无需服务器）。";
-      renderDevices();
-      if (state.mode === "desktop") connectServer();
-    } catch (_) {}
+    let info = null;
+    for (let i = 0; i < 12 && !info; i++) {
+      try {
+        const r = await hostRequest("/api/host/info");
+        if (r && r.deviceId) info = r;
+      } catch (_) {}
+      if (!info) await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+    if (!info) {
+      $("#own-device-id").textContent = "未启动";
+      $("#own-password").textContent = "未启动";
+      $("#own-direct-addr").textContent = "未启动";
+      $("#own-note").textContent = "本机被控端 Agent 未启动：请查看托盘/被控面板日志，或检查 64400 端口是否被旧版本占用。";
+      return;
+    }
+    state.hostInfo = info;
+    $("#own-device-id").textContent = info.deviceId || "—";
+    $("#own-password").textContent = info.password || "—";
+    let direct = (info.directUrls && info.directUrls[0]) || "";
+    if (!direct && info.network && info.network.directAddr) {
+      direct = String(info.network.directAddr).startsWith("http") ? info.network.directAddr : "http://" + info.network.directAddr;
+    }
+    $("#own-direct-addr").textContent = direct || ("未获取到局域网地址（直连端口 " + (info.directPort || 64410) + "，可用被控面板查看）");
+    $("#own-note").textContent = "本机已验证码为准；直连地址可直接发给对方（无需服务器）。";
+    renderDevices();
+    if (state.mode === "desktop") connectServer();
   }
 
   /* ---------------- 启动 ---------------- */

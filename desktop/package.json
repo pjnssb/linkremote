@@ -1,7 +1,7 @@
 {
   "name": "linkremote-desktop",
   "productName": "LinkRemote",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "互连远程桌面客户端（自建信令 / 公共 STUN / 局域网与公网 IPv6 直连）",
   "main": "main.js",
   "private": true,
