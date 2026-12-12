@@ -647,7 +647,7 @@
     setSwitch("set-clipboard", state.settings.clipboard);
     setSwitch("set-files", state.settings.files);
     setSwitch("set-audio", state.settings.audio);
-    $("#about-version").textContent = "1.0.0（协议 v1）";
+    $("#about-version").textContent = "1.0.1（协议 v1）";
 
     $$(".lm-selector[data-setting]").forEach((box) => {
       $$(".lm-chip", box).forEach((chip) => {
@@ -793,6 +793,12 @@
       bindDesktopApproval();
     } else {
       await connectServer();
+      // 浏览器控制端没有“本机被控信息”，隐藏该卡片，避免显示一堆 “—”。
+      const own = $("#this-device-panel");
+      if (own) {
+        own.classList.add("hidden");
+        if (own.parentElement) own.parentElement.style.gridTemplateColumns = "1fr";
+      }
     }
     renderDevices();
     setInterval(() => { if (state.mode === "server" && state.sig && !state.sig.connected) connectServer(); }, 15000);

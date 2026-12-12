@@ -10,12 +10,11 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--text);-webkit-font-smoothing:antialiased;overflow:hidden}
-.lm-bg-glow{position:fixed;inset:0;pointer-events:none;z-index:0;
+.lm-bg-glow{position:fixed;inset:0;pointer-events:none;z-index:-1;
   background:
-    radial-gradient(1100px 620px at 12% -12%, rgba(59,130,246,.22), transparent 62%),
-    radial-gradient(900px 520px at 92% 0%, rgba(34,211,238,.14), transparent 60%),
-    radial-gradient(900px 700px at 50% 120%, rgba(139,92,246,.16), transparent 62%),
-    linear-gradient(180deg,#060a12 0%,#080d18 100%);
+    radial-gradient(1100px 620px at 12% -12%, rgba(59,130,246,.20), transparent 62%),
+    radial-gradient(900px 520px at 92% 0%, rgba(34,211,238,.12), transparent 60%),
+    radial-gradient(900px 700px at 50% 120%, rgba(139,92,246,.14), transparent 62%);
 }
 .lm-app{position:relative;height:100%;display:flex;flex-direction:column;z-index:1}
 .hidden{display:none !important}
