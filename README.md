@@ -1,5 +1,8 @@
 # 互连远程 · LinkRemote
 
+[![build](https://github.com/pjnssb/linkremote/actions/workflows/build.yml/badge.svg)](https://github.com/pjnssb/linkremote/actions/workflows/build.yml)
+
+
 自建、可脱离服务器运行的远程桌面软件：自建信令服务器 + 内建 TURN 中继 + 公共 STUN 打洞，支持局域网直连、
 公网 IPv6 直连、H.264 硬件编码与自适应码率。界面版式对齐同类远控软件的常用布局。
 
