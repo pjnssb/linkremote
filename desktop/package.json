@@ -1,0 +1,36 @@
+{
+  "name": "linkremote-desktop",
+  "productName": "LinkRemote",
+  "version": "1.0.0",
+  "description": "互连远程桌面客户端（自建信令 / 公共 STUN / 局域网与公网 IPv6 直连）",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "io.linkremote.desktop",
+    "productName": "LinkRemote",
+    "directories": { "output": "out" },
+    "files": ["main.js", "preload.js", "package.json"],
+    "extraResources": [
+      { "from": "../web", "to": "web", "filter": ["**/*"] },
+      { "from": "../bin", "to": "bin", "filter": ["**/*"] }
+    ],
+    "win": {
+      "target": [{ "target": "nsis", "arch": ["x64"] }],
+      "artifactName": "LinkRemote-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    }
+  }
+}

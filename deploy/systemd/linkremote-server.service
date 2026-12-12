@@ -1,0 +1,23 @@
+[Unit]
+Description=LinkRemote Server (signaling + TURN + web)
+Documentation=https://example.com/linkremote
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=linkremote
+Group=linkremote
+ExecStart=/usr/local/bin/linkremote-server -config /etc/linkremote/server.json
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/linkremote
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 局域网 / 直连 / 自建服务器通常没有 TLS，允许明文 HTTP/WS；
+         生产环境建议在自建服务器前放置 nginx 并启用 HTTPS，再把这里收紧。 -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

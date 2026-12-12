@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#070B14">
+
+    <LinearLayout
+        android:id="@+id/config_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp"
+        android:background="#101A2D">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="互连远程 · LinkRemote 控制端"
+            android:textColor="#E8EEFC"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/address_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="#16223A"
+            android:hint="服务器地址 http://1.2.3.4:8080/ 或直连 http://192.168.1.5:64410/"
+            android:inputType="textUri"
+            android:padding="12dp"
+            android:singleLine="true"
+            android:textColor="#E8EEFC"
+            android:textColorHint="#6B7B98" />
+
+        <EditText
+            android:id="@+id/key_input"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="#16223A"
+            android:hint="服务器访问密钥（可留空）"
+            android:inputType="textPassword"
+            android:padding="12dp"
+            android:singleLine="true"
+            android:textColor="#E8EEFC"
+            android:textColorHint="#6B7B98" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/connect_button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:backgroundTint="#2563EB"
+                android:text="连接"
+                android:textColor="#FFFFFF" />
+
+            <Button
+                android:id="@+id/discover_button"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#1E2D49"
+                android:text="发现局域网设备"
+                android:textColor="#E8EEFC" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/change_server"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#0A1120"
+        android:gravity="center"
+        android:padding="8dp"
+        android:text="修改服务器 / 直连地址"
+        android:textColor="#8B9BB8"
+        android:textSize="12sp" />
+
+    <WebView
+        android:id="@+id/web_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+</LinearLayout>

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>互连远程 · 被控端面板</title>
+<link rel="stylesheet" href="assets/style.css"/>
+</head>
+<body class="lm-app lm-host">
+<div class="lm-bg-glow"></div>
+<header class="lm-topbar">
+  <div class="lm-logo">
+    <svg viewBox="0 0 48 48" fill="none"><rect x="4" y="7" width="40" height="27" rx="6" stroke="url(#lg2)" stroke-width="2.4"/><path d="M15 40h18M24 34v6" stroke="url(#lg2)" stroke-width="2.4" stroke-linecap="round"/><path d="M18 16h6l-3 5h6l-5 8 1-6h-6l1-7z" fill="url(#lg2)"/><defs><linearGradient id="lg2" x1="4" y1="7" x2="44" y2="40"><stop stop-color="#5ea8ff"/><stop offset="1" stop-color="#34e0d0"/></linearGradient></defs></svg>
+    <div><div class="lm-logo-text">互连远程 · 被控端</div><div class="lm-logo-sub">LINKREMOTE HOST</div></div>
+  </div>
+  <nav class="lm-nav">
+    <button class="active" data-nav="home">本机</button>
+    <button data-nav="sessions">会话</button>
+    <button data-nav="settings">设置</button>
+  </nav>
+  <div class="lm-topbar-right">
+    <div class="lm-status-pill" id="host-status-pill"><span class="dot"></span><span id="host-status-text">启动中</span></div>
+  </div>
+</header>
+
+<main class="lm-view" id="view-home">
+  <div class="lm-section-head"><h2>本机被控</h2><span class="sub">把这台电脑的识别码与验证码发给对方，对方即可远程控制</span></div>
+  <div class="lm-host-grid">
+    <section class="lm-panel">
+      <h3>设备识别码 <span class="hint">远程端输入此码连接</span></h3>
+      <div class="lm-big-code" id="host-device-id">—</div>
+      <div class="lm-kv"><span class="k">验证码</span><span class="v"><span class="lm-big-password" id="host-password">—</span></span></div>
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button class="lm-btn ghost small" data-copy-target="host-device-id">复制识别码</button>
+        <button class="lm-btn ghost small" data-copy-target="host-password">复制验证码</button>
+        <button class="lm-btn ghost small" id="host-rotate-password">更换验证码</button>
+      </div>
+      <div class="lm-note" style="margin-top:14px">验证码即密码，泄露后他人可连接本机。请只发给可信的人；本机面板仅监听 127.0.0.1，不会把验证码暴露到局域网。</div>
+    </section>
+    <section class="lm-panel">
+      <h3>直连地址 <span class="hint">无需任何服务器</span></h3>
+      <div class="lm-direct-list" id="host-direct-list"></div>
+      <div class="lm-note">同一局域网内，对方浏览器直接打开上面的地址，输入验证码即可连接；双方都有公网 IPv6 时也能直接连接（不走服务器、不消耗中继带宽）。</div>
+      <div class="lm-kv" style="margin-top:12px"><span class="k">发现端口</span><span class="v" id="host-discovery-port">64401/UDP</span></div>
+      <div class="lm-kv"><span class="k">信令服务器</span><span class="v" id="host-server-url">—</span></div>
+    </section>
+  </div>
+
+  <section class="lm-panel" style="margin-top:18px">
+    <h3>连接请求 <span class="hint" id="pending-count">暂无待确认请求</span></h3>
+    <div id="pending-list"></div>
+    <div class="lm-note" id="pending-empty">当有人请求控制本机时，会在这里出现，点击“同意”后对方才能看到画面。</div>
+  </section>
+
+  <section class="lm-panel" style="margin-top:18px">
+    <h3>运行状态 <span class="hint">编码器 / 网络 / 显示器</span></h3>
+    <div class="lm-host-grid">
+      <div>
+        <div class="lm-kv"><span class="k">编码器</span><span class="v" id="host-encoders">探测中…</span></div>
+        <div class="lm-kv"><span class="k">显示器</span><span class="v" id="host-monitors">—</span></div>
+        <div class="lm-kv"><span class="k">本机网络</span><span class="v" id="host-network">—</span></div>
+        <div class="lm-kv"><span class="k">首选 STUN</span><span class="v" id="host-stun">探测中…</span></div>
+      </div>
+      <div>
+        <div class="lm-kv"><span class="k">确认模式</span><span class="v" id="host-confirm-mode">—</span></div>
+        <div class="lm-kv"><span class="k">会话数</span><span class="v" id="host-session-count">0</span></div>
+        <div class="lm-kv"><span class="k">帧率 / 码率</span><span class="v" id="host-stream-stats">—</span></div>
+        <div class="lm-kv"><span class="k">版本</span><span class="v" id="host-version">—</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<main class="lm-view hidden" id="view-sessions">
+  <div class="lm-section-head"><h2>进行中的会话</h2><span class="sub">可在本机主动断开</span></div>
+  <div class="lm-session-list" id="host-session-list"></div>
+</main>
+
+<main class="lm-view hidden" id="view-settings">
+  <div class="lm-section-head"><h2>被控端设置</h2><span class="sub">修改后部分设置需重启 Agent 生效</span></div>
+  <div class="lm-settings-grid">
+    <section class="lm-panel">
+      <h3>连接确认</h3>
+      <div class="lm-field"><label>确认模式</label><select class="lm-input" id="host-set-confirm"><option value="ask">需要本机确认（推荐）</option><option value="auto">自动同意（仅信任网络）</option><option value="deny">拒绝所有连接</option></select></div>
+      <div class="lm-toggle"><div><div class="t">允许局域网直连</div><div class="d">监听 0.0.0.0 的直连端口</div></div><div class="lm-switch on" id="host-set-lan"></div></div>
+      <div class="lm-toggle"><div><div class="t">允许公网 IPv6 直连</div><div class="d">有公网 IPv6 时不用服务器</div></div><div class="lm-switch on" id="host-set-ipv6"></div></div>
+      <div class="lm-toggle"><div><div class="t">允许剪贴板同步</div><div class="d">文本剪贴板</div></div><div class="lm-switch on" id="host-set-clipboard"></div></div>
+      <div class="lm-toggle"><div><div class="t">允许文件传输</div><div class="d">接收控制端发送的文件</div></div><div class="lm-switch on" id="host-set-files"></div></div>
+      <button class="lm-btn primary" id="host-save-settings">保存</button>
+    </section>
+    <section class="lm-panel">
+      <h3>服务器与 STUN</h3>
+      <div class="lm-field"><label>信令服务器（留空 = 纯直连）</label><input class="lm-input" id="host-set-server" placeholder="ws://127.0.0.1:8080/ws"/></div>
+      <div class="lm-field"><label>访问密钥</label><input class="lm-input" id="host-set-access-key"/></div>
+      <div class="lm-field"><label>STUN 服务器（每行一个）</label><textarea class="lm-input" id="host-set-stun" rows="5"></textarea></div>
+      <div class="lm-note">修改服务器地址 / 密钥 / 直连端口后需要重启被控端 Agent 才会生效。</div>
+      <button class="lm-btn primary" id="host-save-network">保存网络设置</button>
+    </section>
+  </div>
+</main>
+
+<div id="toast-stack"></div>
+<script src="assets/host.js"></script>
+</body>
+</html>

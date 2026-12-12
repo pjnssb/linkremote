@@ -1,0 +1,20 @@
+appId: io.linkremote.desktop
+productName: LinkRemote
+directories:
+  output: out
+files:
+  - main.js
+  - preload.js
+  - package.json
+extraResources:
+  - from: ../web
+    to: web
+  - from: ../bin
+    to: bin
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

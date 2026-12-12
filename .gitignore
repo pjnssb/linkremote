@@ -1,0 +1,24 @@
+# build outputs (do not commit compiled binaries)
+/bin/
+/dist/
+*.exe
+*.apk
+*.aab
+*.msi
+*.zip
+*.tar.gz
+node_modules/
+desktop/node_modules/
+desktop/out/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.log
+configs/server.json
+configs/host.json
+data/
+
+# 本机登录辅助脚本（含本机路径，不入库）
+gh-login.ps1
+*.bundle

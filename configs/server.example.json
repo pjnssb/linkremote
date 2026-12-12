@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "name": "LinkRemote Server",
+  "listen": "0.0.0.0:8080",
+  "publicUrl": "wss://remote.example.com/ws",
+  "accessKey": "change-me-to-a-long-random-string",
+  "tls": { "enabled": false, "certFile": "", "keyFile": "" },
+  "ice": {
+    "stunServers": [],
+    "stunListUrl": "https://gist.githubusercontent.com/mondain/b0ec1cf5f60ae726202e/raw",
+    "probe": { "enabled": true, "intervalSec": 300, "timeoutMs": 800, "topN": 4, "autoSelect": true },
+    "turn": {
+      "enabled": true,
+      "listenUdp": "0.0.0.0:3478",
+      "listenTcp": "0.0.0.0:3478",
+      "listenTls": "0.0.0.0:5349",
+      "realm": "linkremote",
+      "secret": "",
+      "publicHost": "remote.example.com",
+      "externalIps": [],
+      "ttlSeconds": 3600,
+      "certFile": "",
+      "keyFile": ""
+    },
+    "extraIceServers": [],
+    "preferDirect": true,
+    "forceRelay": false
+  },
+  "limits": {
+    "maxDevices": 256,
+    "maxSessions": 8,
+    "joinTimeoutSec": 30,
+    "idleTimeoutSec": 120,
+    "maxConnPerIp": 32,
+    "maxMessageBytes": 1048576
+  },
+  "web": { "title": "互连远程", "brand": "LinkRemote", "allowOpen": false, "defaultMode": "auto" },
+  "log": { "level": "info", "format": "text", "file": "" },
+  "dataDir": ""
+}

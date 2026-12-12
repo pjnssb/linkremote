@@ -1,0 +1,18 @@
+# LinkRemote 自建服务器（Linux）。TURN 需要大量 UDP 端口，使用 host 网络最简单。
+services:
+  linkremote-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: linkremote-server
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=Asia/Shanghai
+    # 若不想用 host 网络，可改为 ports 映射并接受 TURN relay 端口受限：
+    # ports:
+    #   - "8080:8080/tcp"
+    #   - "3478:3478/udp"
+    #   - "3478:3478/tcp"

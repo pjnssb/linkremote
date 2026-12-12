@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+<title>互连远程 · LinkRemote</title>
+<link rel="stylesheet" href="assets/style.css"/>
+</head>
+<body class="lm-app">
+<div class="lm-bg-glow"></div>
+<header class="lm-topbar">
+  <div class="lm-logo">
+    <svg viewBox="0 0 48 48" fill="none"><rect x="4" y="7" width="40" height="27" rx="6" stroke="url(#lg)" stroke-width="2.4"/><path d="M15 40h18M24 34v6" stroke="url(#lg)" stroke-width="2.4" stroke-linecap="round"/><path d="M18 16h6l-3 5h6l-5 8 1-6h-6l1-7z" fill="url(#lg)"/><defs><linearGradient id="lg" x1="4" y1="7" x2="44" y2="40"><stop stop-color="#5ea8ff"/><stop offset="1" stop-color="#34e0d0"/></linearGradient></defs></svg>
+    <div><div class="lm-logo-text">互连远程</div><div class="lm-logo-sub">LINKREMOTE</div></div>
+  </div>
+  <nav class="lm-nav">
+    <button class="active" data-nav="home">我的设备</button>
+    <button data-nav="recent">最近连接</button>
+    <button data-nav="settings">设置</button>
+  </nav>
+  <div class="lm-topbar-right">
+    <div class="lm-status-pill" id="topbar-status"><span class="dot"></span><span>就绪</span></div>
+    <button class="lm-btn ghost" id="btn-direct-help">直连连接</button>
+  </div>
+</header>
+
+<main class="lm-view" id="view-home">
+  <div class="lm-section-head">
+    <h2>我的设备</h2><span class="sub">选择设备发起远程控制，或输入识别码直连</span>
+    <div class="spacer"></div>
+    <div class="lm-search"><svg viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.2-3.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><input id="device-search" placeholder="搜索设备名称 / 识别码"/></div>
+    <button class="lm-btn primary" id="btn-connect-id">输入识别码连接</button>
+  </div>
+  <div class="lm-device-grid" id="device-grid"></div>
+
+  <div class="lm-this-device">
+    <section class="lm-panel" id="this-device-panel">
+      <h3>本机 <span class="hint">把本机账号 / 识别码告诉对方</span></h3>
+      <div class="lm-info-row"><span class="k">设备识别码</span><span><span class="v" id="own-device-id">—</span><button class="lm-copy-btn" data-copy-target="own-device-id">复制</button></span></div>
+      <div class="lm-info-row"><span class="k">验证码</span><span><span class="v" id="own-password">—</span><button class="lm-copy-btn" data-copy-target="own-password">复制</button><button class="lm-copy-btn" id="rotate-password">更换</button></span></div>
+      <div class="lm-info-row"><span class="k">直连地址</span><span class="v small" id="own-direct-addr">—</span></div>
+      <div class="lm-note" id="own-note"></div>
+    </section>
+    <section class="lm-panel">
+      <h3>连接方式 <span class="hint">自动选择最优路径</span></h3>
+      <div class="lm-kv"><span class="k">局域网直连</span><span class="v" id="net-lan">检测中…</span></div>
+      <div class="lm-kv"><span class="k">公网 IPv6</span><span class="v" id="net-ipv6">检测中…</span></div>
+      <div class="lm-kv"><span class="k">P2P 打洞</span><span class="v" id="net-p2p">自动（STUN）</span></div>
+      <div class="lm-kv"><span class="k">中继兜底</span><span class="v" id="net-relay">自动（TURN）</span></div>
+      <div class="lm-note" id="net-note">优先直连，失败自动切换中继；STUN 服务器按实测延迟自动选择。</div>
+    </section>
+  </div>
+
+  <section class="lm-recent">
+    <div class="lm-section-head"><h2>最近连接</h2><span class="sub">快速回连最近使用过的设备</span></div>
+    <div class="lm-recent-list" id="recent-list"></div>
+  </section>
+</main>
+
+<main class="lm-view hidden" id="view-settings">
+  <div class="lm-section-head"><h2>设置</h2><span class="sub">连接、画质与安全</span></div>
+  <div class="lm-settings-grid">
+    <section class="lm-panel">
+      <h3>服务器 <span class="hint">留空则使用纯直连模式</span></h3>
+      <div class="lm-field"><label>信令服务器地址</label><input class="lm-input" id="set-server-url" placeholder="ws://127.0.0.1:8080/ws"/></div>
+      <div class="lm-field"><label>访问密钥</label><input class="lm-input" id="set-access-key" placeholder="服务器未设置密钥则留空"/></div>
+      <div class="lm-field"><label>默认传输偏好</label>
+        <div class="lm-selector" data-setting="transport">
+          <div class="lm-chip active" data-value="auto">自动（最优路径）</div>
+          <div class="lm-chip" data-value="direct">优先直连</div>
+          <div class="lm-chip" data-value="relay">优先中继</div>
+        </div>
+      </div>
+      <div class="lm-field"><label>画质档位</label>
+        <div class="lm-selector" data-setting="quality">
+          <div class="lm-chip" data-value="smooth">流畅</div>
+          <div class="lm-chip active" data-value="balanced">均衡</div>
+          <div class="lm-chip" data-value="hd">高清</div>
+          <div class="lm-chip" data-value="ultra">超清</div>
+          <div class="lm-chip" data-value="original">原画</div>
+          <div class="lm-chip" data-value="game">游戏高刷</div>
+        </div>
+      </div>
+      <div class="lm-field-row">
+        <div class="lm-field"><label>帧率上限</label><select class="lm-input" id="set-fps"><option>30</option><option selected>60</option><option>90</option><option>120</option><option>144</option></select></div>
+        <div class="lm-field"><label>缩放</label><select class="lm-input" id="set-scale"><option value="100" selected>100%</option><option value="75">75%</option><option value="50">50%</option></select></div>
+      </div>
+      <div class="lm-field"><label>视频编码器（被控端探测）</label><select class="lm-input" id="set-encoder"><option value="auto" selected>自动（优先硬件）</option><option value="h264_nvenc">NVIDIA NVENC</option><option value="h264_amf">AMD AMF</option><option value="h264_qsv">Intel QSV</option><option value="libx264">x264 软件编码</option></select></div>
+      <button class="lm-btn primary" id="save-settings">保存设置</button>
+    </section>
+
+    <section class="lm-panel">
+      <h3>STUN 服务器 <span class="hint">自动测速选延迟最低</span></h3>
+      <div class="lm-toggle"><div><div class="t">自动选择延迟最低的 STUN</div><div class="d">启动时并发探测，选取前 4 个可用服务器</div></div><div class="lm-switch on" id="stun-auto"></div></div>
+      <div class="lm-field"><label>服务器列表（每行一个，stun:host:port）</label><textarea class="lm-input" id="stun-list" rows="6" placeholder="stun:stun.l.google.com:19302"></textarea></div>
+      <div class="lm-field"><label>TURN 中继（可选，用于对称 NAT）</label><textarea class="lm-input" id="turn-list" rows="3" placeholder="turn:your-host:3478?transport=udp"></textarea></div>
+      <div class="lm-note">公共 STUN 列表来源：<a href="https://gist.github.com/mondain/b0ec1cf5f60ae726202e" target="_blank" rel="noreferrer">mondain/public-stun-list</a>。在没有自建服务器时，可只用这些公共 STUN 做 NAT 打洞（需要双方可交换连接信息）。</div>
+      <table class="lm-stun-table" id="stun-table"><thead><tr><th>服务器</th><th>延迟</th><th>状态</th></tr></thead><tbody></tbody></table>
+    </section>
+
+    <section class="lm-panel">
+      <h3>安全 <span class="hint">连接前确认</span></h3>
+      <div class="lm-toggle"><div><div class="t">连接前需要被控端确认</div><div class="d">陌生请求需对方点击“同意”</div></div><div class="lm-switch on" id="set-confirm"></div></div>
+      <div class="lm-toggle"><div><div class="t">允许剪贴板同步</div><div class="d">文本剪贴板双向同步</div></div><div class="lm-switch on" id="set-clipboard"></div></div>
+      <div class="lm-toggle"><div><div class="t">允许文件传输</div><div class="d">拖拽文件到远程窗口即可发送</div></div><div class="lm-switch on" id="set-files"></div></div>
+      <div class="lm-toggle"><div><div class="t">音频采集</div><div class="d">采集被控端系统声音（需虚拟音频设备）</div></div><div class="lm-switch" id="set-audio"></div></div>
+      <div class="lm-note">以上安全项只对被控端生效；控制端侧设置会随连接下发。本软件不采集、不存储任何远程画面数据。</div>
+    </section>
+
+    <section class="lm-panel">
+      <h3>关于 <span class="hint">LinkRemote</span></h3>
+      <div class="lm-kv"><span class="k">版本</span><span class="v" id="about-version">—</span></div>
+      <div class="lm-kv"><span class="k">协议</span><span class="v">WebRTC · H.264 · Opus · DataChannel</span></div>
+      <div class="lm-kv"><span class="k">优化</span><span class="v">硬件编码 · 自适应码率 · 局域网/IPv6 直连 · TURN 兜底</span></div>
+      <div class="lm-note">界面版式与操作流程参考同类远控软件的常用布局，图标/品牌为原创素材。远程控制请仅用于自己的设备或已获授权的设备。</div>
+    </section>
+  </div>
+</main>
+
+<!-- 连接弹窗 -->
+<div class="lm-modal hidden" id="connect-modal">
+  <div class="lm-modal-card">
+    <h3 id="connect-title">连接远程设备</h3>
+    <p id="connect-desc">输入对方的设备识别码与验证码。局域网 / 公网 IPv6 下会自动直连。</p>
+    <div class="lm-field"><label>设备识别码</label><input class="lm-input lm-code-input" id="input-device-id" maxlength="16" placeholder="9 位识别码"/></div>
+    <div class="lm-field"><label>验证码</label><input class="lm-input lm-code-input" id="input-password" maxlength="16" placeholder="6 位验证码"/></div>
+    <div class="lm-error hidden" id="connect-error"></div>
+    <div class="lm-connect-status hidden" id="connect-status">
+      <div class="lm-step" data-step="1"><span class="spinner"></span>初始化连接</div>
+      <div class="lm-step" data-step="2"><span class="spinner"></span>建立服务器连接</div>
+      <div class="lm-step" data-step="3"><span class="spinner"></span>同步连接信息</div>
+      <div class="lm-step" data-step="4"><span class="spinner"></span>设置远程会话</div>
+      <div class="lm-step" data-step="5"><span class="spinner"></span>优化连接路径</div>
+    </div>
+    <div class="lm-modal-actions">
+      <button class="lm-btn ghost" id="connect-cancel">取消</button>
+      <button class="lm-btn primary" id="connect-confirm">连接</button>
+    </div>
+  </div>
+</div>
+
+<!-- 直连说明弹窗 -->
+<div class="lm-modal hidden" id="direct-modal">
+  <div class="lm-modal-card">
+    <h3>纯直连（无需服务器）</h3>
+    <p>若双方在局域网、或都有公网 IPv6，可直接打开被控端地址连接。被控端启动后会显示形如 <b>http://192.168.1.8:64410/</b> 的地址。也可以把地址+端口粘到下面直接跳转。</p>
+    <div class="lm-field"><label>被控端直连地址</label><input class="lm-input" id="input-direct-url" placeholder="http://192.168.1.8:64410/ 或 http://[2408::1]:64410/"/></div>
+    <div class="lm-note">首次使用请确认双方网络互通；公网 IPv6 直连需要两端都具备可路由的 IPv6 地址，并且防火墙放行 64410/UDP+TCP 与 WebRTC 端口。</div>
+    <div class="lm-modal-actions">
+      <button class="lm-btn ghost" id="direct-cancel">取消</button>
+      <button class="lm-btn primary" id="direct-open">打开直连地址</button>
+    </div>
+  </div>
+</div>
+
+<!-- 会话窗口 -->
+<div class="lm-session hidden" id="session-root">
+  <video id="remote-video" autoplay muted playsinline></video>
+  <div class="lm-session-topbar">
+    <div class="lm-status-pill"><span class="dot"></span><span id="session-name">远程会话</span></div>
+    <div class="lm-path-badge" id="session-path">连接中</div>
+    <div class="lm-session-stats" id="session-stats">
+      <div class="lm-stat-pill">延迟 <b id="stat-rtt">--</b>ms</div>
+      <div class="lm-stat-pill">帧率 <b id="stat-fps">--</b></div>
+      <div class="lm-stat-pill">码率 <b id="stat-bitrate">--</b>Kbps</div>
+      <div class="lm-stat-pill">丢包 <b id="stat-loss">--</b>%</div>
+      <div class="lm-stat-pill" id="stat-encoder-wrap">编码 <b id="stat-encoder">--</b></div>
+    </div>
+  </div>
+
+  <div class="lm-session-loading" id="session-loading">
+    <div class="lm-loader-ring"></div>
+    <h3 id="session-loading-title">正在连接远程设备…</h3>
+    <div class="steps" id="session-loading-steps"></div>
+    <div class="lm-error hidden" id="session-loading-error"></div>
+  </div>
+
+  <div class="lm-session-toolbar hidden" id="session-toolbar">
+    <button class="lm-tool-btn" data-tool="quality" id="tool-quality"><span>画质</span></button>
+    <button class="lm-tool-btn" data-tool="fps"><span>帧率</span></button>
+    <button class="lm-tool-btn" data-tool="monitor"><span>屏幕</span></button>
+    <div class="lm-tool-sep"></div>
+    <button class="lm-tool-btn" data-tool="fullscreen"><span>全屏</span></button>
+    <button class="lm-tool-btn" data-tool="clipboard"><span>剪贴板</span></button>
+    <button class="lm-tool-btn" data-tool="file"><span>文件</span></button>
+    <button class="lm-tool-btn" data-tool="audio"><span>声音</span></button>
+    <button class="lm-tool-btn" data-tool="cad"><span>CAD</span></button>
+    <button class="lm-tool-btn" data-tool="stats"><span>统计</span></button>
+    <div class="lm-tool-sep"></div>
+    <button class="lm-tool-btn" data-tool="disconnect" id="tool-disconnect"><span>断开</span></button>
+  </div>
+
+  <div class="lm-tool-menu hidden" id="tool-menu"></div>
+  <div class="lm-stats-panel hidden" id="stats-panel">
+    <h4>连接统计</h4>
+    <div class="row"><span>传输路径</span><b id="panel-path">--</b></div>
+    <div class="row"><span>RTT</span><b id="panel-rtt">--</b></div>
+    <div class="row"><span>抖动</span><b id="panel-jitter">--</b></div>
+    <div class="row"><span>丢包</span><b id="panel-loss">--</b></div>
+    <div class="row"><span>接收帧率</span><b id="panel-fps">--</b></div>
+    <div class="row"><span>接收码率</span><b id="panel-bitrate">--</b></div>
+    <div class="row"><span>解码耗时</span><b id="panel-decode">--</b></div>
+    <div class="row"><span>分辨率</span><b id="panel-size">--</b></div>
+    <div class="row"><span>编码器</span><b id="panel-encoder">--</b></div>
+  </div>
+
+  <div class="lm-drop-overlay hidden" id="drop-overlay">松开鼠标，发送文件到被控端</div>
+  <div class="lm-session-toast" id="session-toast"></div>
+</div>
+
+<div id="toast-stack"></div>
+<script src="assets/session.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>
