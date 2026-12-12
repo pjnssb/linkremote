@@ -43,7 +43,7 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: Android Debug APK
+    name: Android Signed APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

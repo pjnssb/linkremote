@@ -25,6 +25,14 @@
 | 声音 | 可选：DirectShow 回环设备采集，Opus 编码（需启用立体声混音） |
 | 安全 | 识别码+验证码、连接确认、密码哈希、TURN 临时凭证、访问密钥、直连风险提示 |
 | 客户端 | 浏览器控制端、Electron 桌面端、原生 Android 控制端（Compose + WebRTC，含局域网发现） |
+| 后台/更新 | 桌面关闭窗口隐藏到托盘，被控端后台常驻、可开机自启；设置页“检查更新”从 GitHub Release 升级 |
+
+## 更新与后台运行
+
+- **桌面端**：关闭主窗口会隐藏到系统托盘，被控端继续后台运行；托盘菜单提供“显示主窗口 / 打开被控面板 / 开机自启 / 退出”。
+- **检查更新**：桌面与 Android 设置页点“检查更新”，对比 GitHub Release 最新版本；有新版本时显示下载入口，覆盖安装即可（桌面配置、识别码、验证码保留）。
+- **Android 签名**：APK 使用仓库内固定 keystore（`android/app/linkremote.keystore`，仅本项目自用分发）签名，后续版本可覆盖安装；从早期 debug 签名版本升级需要先卸载一次。
+- **服务器/独立被控端**：下载新二进制替换旧文件并重启即可，配置文件不变。
 
 ## 架构
 
@@ -53,7 +61,7 @@
     go build -o bin/linkremote-server ./cmd/linkremote-server
     go build -o bin/linkremote-host   ./cmd/linkremote-host
 
-被控端需要 ffmpeg（8.x 推荐，需带 ddagrab 与 h264_nvenc/h264_amf/h264_qsv/libx264）。Windows 下把 ffmpeg.exe
+桌面安装包已内置 ffmpeg；若单独运行 host 二进制，则需要自备 ffmpeg（8.x 推荐，带 ddagrab 与 h264_nvenc/h264_amf/h264_qsv/libx264），
 放入 PATH 或在配置里指定 ffmpegPath。
 
 ### 2. 自建服务器（可选）
