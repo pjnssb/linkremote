@@ -23,7 +23,6 @@ class AppController(context: Context) {
     private val main = Handler(Looper.getMainLooper())
 
     var screen by mutableStateOf(Screen.Home)
-        private set
     var statusText by mutableStateOf("未连接")
     var serverConnected by mutableStateOf(false)
         private set
@@ -68,11 +67,11 @@ class AppController(context: Context) {
             return
         }
         serverSig?.close()
-        val sig = SignalingClient(object : SignalingClient.Listener {
+        serverSig = SignalingClient(object : SignalingClient.Listener {
             override fun onOpen() {
                 serverConnected = true
                 statusText = "已连接服务器"
-                sig.send("hello", Proto.hello(prefs.accessKey, "Android 控制端"))
+                serverSig?.send("hello", Proto.hello(prefs.accessKey, "Android 控制端"))
             }
 
             override fun onMessage(type: String, data: JSONObject) {
@@ -101,8 +100,7 @@ class AppController(context: Context) {
                 if (connecting) { connecting = false; connectError = message }
             }
         })
-        serverSig = sig
-        sig.connect(url)
+        serverSig?.connect(url)
     }
 
     private fun updateDevices(data: JSONObject) {
@@ -172,9 +170,9 @@ class AppController(context: Context) {
         val base = normalizeDirectUrl(address)
         if (base.isEmpty()) { connectError = "请输入直连地址"; return }
         val wsUrl = base.replace("http://", "ws://").replace("https://", "wss://") + "/direct/ws"
-        val sig = SignalingClient(object : SignalingClient.Listener {
+        activeSig = SignalingClient(object : SignalingClient.Listener {
             override fun onOpen() {
-                sig.send("direct.auth", Proto.directAuth(password, "Android 控制端", "android-" + System.currentTimeMillis(), clientCodecs()))
+                activeSig?.send("direct.auth", Proto.directAuth(password, "Android 控制端", "android-" + System.currentTimeMillis(), clientCodecs()))
                 statusText = "直连验证中…"
             }
 
@@ -183,7 +181,7 @@ class AppController(context: Context) {
                     "direct.auth.result" -> {
                         if (!data.optBoolean("ok", false)) {
                             connectError = data.optString("reason", "直连认证失败")
-                            sig.close()
+                            activeSig?.close()
                             return
                         }
                         val host = data.optJSONObject("host")
@@ -198,7 +196,7 @@ class AppController(context: Context) {
                         )
                         if (info.hostDeviceId.isNotEmpty()) prefs.saveRecent(info.hostName, info.hostDeviceId)
                         recent = prefs.recent()
-                        startSession(info, sig)
+                        startSession(info, activeSig)
                     }
                     "signal" -> session?.handleSignal(data)
                     "session.ended" -> closeRemote("被控端结束了会话")
@@ -215,8 +213,7 @@ class AppController(context: Context) {
                 statusText = "直连失败"
             }
         })
-        activeSig = sig
-        sig.connect(wsUrl)
+        activeSig?.connect(wsUrl)
     }
 
     private fun startSession(info: SessionInfo, sig: SignalingClient?) {

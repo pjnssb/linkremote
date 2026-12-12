@@ -324,10 +324,8 @@ class RemoteSession(
             main.post { requestKeyFrame() }
         }
 
-        override fun onAddTrack(receiver: org.webrtc.RtpReceiver?, mediaStreams: Array<org.webrtc.MediaStream>?) {}
-
-        override fun onTrack(track: MediaStreamTrack?) {
-            main.post { attachTrack(track) }
+        override fun onAddTrack(receiver: org.webrtc.RtpReceiver?, mediaStreams: Array<org.webrtc.MediaStream>?) {
+            main.post { attachTrack(receiver?.track()) }
         }
 
 
